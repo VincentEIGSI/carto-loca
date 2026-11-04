@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grid map LiDAR – LD06</title>
+<style>
+:root{--bg:#eef1f4;--surface:#fff;--text:#1b2430;--muted:#5d6b7a;--border:#cfd6de;--accent:#0b6e8a;--accent-t:#fff;--warn:#b4532a;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10161d;--surface:#18212b;--text:#e6ebf0;--muted:#97a5b3;--border:#2b3846;--accent:#4cc3e0;--accent-t:#06232c;--warn:#f0a070;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10161d;--surface:#18212b;--text:#e6ebf0;--muted:#97a5b3;--border:#2b3846;--accent:#4cc3e0;--accent-t:#06232c;--warn:#f0a070;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+header{padding:20px 20px 4px;max-width:1280px;margin:auto}
+h1{margin:0 0 4px;font:700 26px/1.2 Georgia,"Times New Roman",serif;letter-spacing:-.01em}
+header p{margin:0;color:var(--muted);max-width:70ch}
+.layout{display:grid;grid-template-columns:minmax(300px,380px) 1fr;gap:16px;padding:16px 20px 40px;max-width:1280px;margin:auto;align-items:start}
+@media(max-width:860px){.layout{grid-template-columns:1fr}}
+details{background:var(--surface);border:1px solid var(--border);border-radius:8px;margin-bottom:10px}
+summary{cursor:pointer;padding:10px 14px;font-weight:600}
+summary:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.body{padding:2px 14px 14px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.body .full{grid-column:1/-1}
+label{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--muted)}
+label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--text)}
+input,select,textarea{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:6px 8px;width:100%}
+input[type=checkbox]{width:auto}
+input[type=range]{padding:0}
+textarea{font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;min-height:90px}
+button{font:inherit;font-weight:600;border:1px solid var(--accent);background:var(--accent);color:var(--accent-t);border-radius:6px;padding:7px 12px;cursor:pointer}
+button.ghost{background:transparent;color:var(--accent)}
+.hint{grid-column:1/-1;font-size:12.5px;color:var(--muted);margin:0}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:14px}
+.sticky{position:sticky;top:calc(env(safe-area-inset-top,0px) + 8px)}
+@media(max-width:860px){.sticky{position:static}}
+#wrap{overflow:auto;max-width:100%;border:1px solid var(--border);border-radius:6px;background:#f3f3ee;line-height:0}
+canvas{display:block}
+#stats{margin:10px 0 0;font-size:13.5px}
+#tip{margin:6px 0 0;font-size:13px;color:var(--muted);min-height:20px;font-variant-numeric:tabular-nums}
+.leg{display:flex;flex-wrap:wrap;gap:14px;margin:10px 0 0;font-size:13px;color:var(--muted)}
+.leg i{display:inline-block;width:14px;height:14px;border:1px solid var(--border);vertical-align:-2px;margin-right:5px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.row select{width:auto}
+#warn{color:var(--warn);font-size:13px;margin:6px 0 0}
+img#png{max-width:100%;margin-top:10px;border:1px solid var(--border)}
+</style>
+</head>
+<body>
+<header>
+<h1>Grid map à partir d’un scan LiDAR</h1>
+<p>Chargez le scan de la salle (CSV du LD06), réglez chaque étape de la construction de la carte, et observez le résultat en direct.</p>
+</header>
+<div class="layout">
+<aside id="side">
+
+<details open><summary>0. Données du scan</summary><div class="body">
+<label class="full">Fichier CSV (<code>angle_deg,distance_mm,intensity,…</code>)<input type="file" id="file" accept=".csv,.txt"></label>
+<label class="full">… ou coller le contenu<textarea id="paste" placeholder="angle_deg,distance_mm,intensity,x_mm,y_mm&#10;12.50,2310,214,…"></textarea></label>
+<button type="button" id="demo" class="ghost">Scan de démonstration</button>
+<button type="button" id="fit" class="ghost">Ajuster la carte au scan</button>
+<p class="hint" id="dstat">Aucune donnée chargée.</p>
+<label>Sens des angles<select id="angdir"><option value="1">Antihoraire (bibliothèque ld06)</option><option value="-1">Horaire (brut LD06)</option></select></label>
+<label>Décalage d’angle (°)<input type="number" id="angoff" value="0" step="1"></label>
+</div></details>
+
+<details open><summary>1. Grille</summary><div class="body">
+<label>Largeur (m)<input type="number" id="W" value="10" min="0.5" step="0.5"></label>
+<label>Hauteur (m)<input type="number" id="H" value="10" min="0.5" step="0.5"></label>
+<label>Résolution (m)<input type="number" id="res" value="0.1" min="0.01" step="0.01"></label>
+<label>Type de cellule<select id="ctype"><option value="bin">Binaire (0 libre / 1 occupé)</option><option value="prob" selected>Probabiliste (0–255)</option><option value="cplx">Complexe (valeur + date + compteur)</option></select></label>
+<label class="full">État initial<select id="init"><option value="0">Tout libre (optimiste)</option><option value="255">Tout occupé (pessimiste)</option><option value="127" selected>Tout inconnu (127)</option></select></label>
+<p class="hint">Le type binaire ne peut pas représenter « inconnu » : l’état initial inconnu y est affiché comme libre.</p>
+</div></details>
+
+<details open><summary>2. Points LiDAR → grille</summary><div class="body">
+<label>Position robot X (m)<input type="number" id="rx" value="5" step="0.1"></label>
+<label>Position robot Y (m)<input type="number" id="ry" value="5" step="0.1"></label>
+<label class="full">Orientation du robot (°)<input type="number" id="rth" value="0" step="5"></label>
+<label>Intensité minimale<input type="number" id="minI" value="20" min="0" max="255"></label>
+<label>Distance minimale (mm)<input type="number" id="minD" value="100" min="0"></label>
+<label class="full">Distance maximale (mm)<input type="number" id="maxD" value="12000" min="100"></label>
+<p class="hint">Transformation appliquée : P<sub>global</sub> = R(θ<sub>robot</sub>)·P<sub>local</sub> + T(x<sub>robot</sub>, y<sub>robot</sub>), puis i = x / résolution, j = y / résolution.</p>
+</div></details>
+
+<details open><summary>3. Cellules traversées par le faisceau</summary><div class="body">
+<label>Tracé du segment<select id="ray"><option value="b">Bresenham</option><option value="s">Échantillonnage</option></select></label>
+<label>Points d’échantillonnage<input type="number" id="nsamp" value="60" min="2" max="1000"></label>
+<label>Marquage libre<select id="fmode"><option value="d">Direct (→ 0)</option><option value="m">Décrément de probabilité</option></select></label>
+<label>Décrément<input type="number" id="decV" value="20" min="1" max="255"></label>
+</div></details>
+
+<details open><summary>4. Cellule d’impact</summary><div class="body">
+<label class="full">Marquage occupé<select id="omode"><option value="d">Affectation directe (→ 255)</option><option value="i">Augmentation de probabilité</option><option value="t">Mise à jour d’une date</option><option value="c">Compteur de confiance</option></select></label>
+<label>Incrément<input type="number" id="incV" value="60" min="1" max="255"></label>
+<label>Seuil du compteur (impacts)<input type="number" id="cnt" value="3" min="1" max="50"></label>
+</div></details>
+
+<details open><summary>5. Mise à jour et nettoyage</summary><div class="body">
+<label>Répéter le scan (nombre de scans)<input type="number" id="nscans" value="5" min="1" max="60"></label>
+<label>Bruit simulé (mm, σ)<input type="number" id="noise" value="15" min="0" max="200"></label>
+<label class="chk full"><input type="checkbox" id="decayOn">Décroissance temporelle</label>
+<label>Perte par scan<input type="number" id="decayV" value="30" min="1" max="255"></label>
+<label>Non observée depuis (scans)<input type="number" id="decayAge" value="10" min="1"></label>
+<label class="chk full"><input type="checkbox" id="obsOn">Effacement des obstacles obsolètes</label>
+<label class="full">Obstacle non détecté depuis (scans)<input type="number" id="obsAge" value="20" min="1"></label>
+<label class="chk full"><input type="checkbox" id="smOn">Lissage spatial</label>
+<label>Rayon (cellules)<input type="number" id="smR" value="1" min="1" max="5"></label>
+<label>Méthode<select id="smM"><option value="a">Moyenne</option><option value="m">Majoritaire</option></select></label>
+<button type="button" id="age" class="ghost full">Vieillir la carte de 10 scans sans observation</button>
+</div></details>
+
+<details><summary>Affichage</summary><div class="body">
+<label class="chk"><input type="checkbox" id="sGrid" checked>Quadrillage</label>
+<label class="chk"><input type="checkbox" id="sPts" checked>Points du scan</label>
+<label class="chk"><input type="checkbox" id="sBot" checked>Robot</label>
+</div></details>
+</aside>
+
+<section id="view" class="panel sticky">
+<div id="wrap"><canvas id="cv" width="400" height="400"></canvas></div>
+<div id="tip">Survolez la carte pour lire une cellule.</div>
+<div class="leg"><span><i style="background:#f3f3ee"></i>libre</span><span><i style="background:#b9c2cc"></i>inconnu</span><span><i style="background:#222"></i>occupé</span><span><i style="background:#d6402b"></i>robot</span><span><i style="background:#0b9fd6"></i>points du scan</span></div>
+<p id="stats"></p>
+<p id="warn"></p>
+<div class="row">
+<select id="fmt"><option value="c">Tableau C (uint8_t)</option><option value="b">Tableau C (bool)</option><option value="v">CSV</option></select>
+<button type="button" id="exp">Générer l’export</button>
+<button type="button" id="mkpng" class="ghost">Image PNG</button>
+</div>
+<textarea id="out" class="full" style="margin-top:10px;display:none" readonly></textarea>
+<img id="png" alt="Carte exportée" style="display:none">
+</section>
+</div>
+
+<script>
+"use strict";
+const $=i=>document.getElementById(i), num=i=>parseFloat($(i).value)||0;
+let pts=[], G=null, timer=0;
+
+/* ---------- Données ---------- */
+function parse(t){
+  const o=[];
+  for(const l of t.split(/\r?\n/)){
+    const p=l.trim().split(/[,;\t]/); if(p.length<2) continue;
+    const a=parseFloat(p[0]), r=parseFloat(p[1]), q=p.length>2?parseFloat(p[2]):255;
+    if(isNaN(a)||isNaN(r)) continue;
+    o.push({a,r,q:isNaN(q)?255:q});
+  }
+  return o;
+}
+function setData(arr,label){
+  pts=arr; $("dstat").textContent=arr.length?label+" : "+arr.length+" points chargés.":"Aucun point valide trouvé dans ce contenu.";
+  if(arr.length) fitMap(); else schedule();
+}
+$("file").addEventListener("change",e=>{const f=e.target.files[0]; if(!f)return; f.text().then(t=>{$("paste").value="";setData(parse(t),f.name);});});
+$("paste").addEventListener("input",e=>setData(parse(e.target.value),"Contenu collé"));
+function gauss(){return Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(2*Math.PI*Math.random());}
+
+/* Salle de démonstration : 7 × 5 m, un pilier, une table, quelques mesures parasites */
+function demoScan(){
+  const rx=2.5, ry=2.0, segs=[[0,0,7,0],[7,0,7,5],[7,5,0,5],[0,5,0,0],[4.2,1.0,5.4,1.0],[5.4,1.0,5.4,1.8],[5.4,1.8,4.2,1.8],[4.2,1.8,4.2,1.0]], out=[], N=450;
+  for(let k=0;k<N;k++){
+    const a=k*360/N, th=a*Math.PI/180, dx=Math.cos(th), dy=Math.sin(th); let best=1e9;
+    for(const [x1,y1,x2,y2] of segs){
+      const ex=x2-x1, ey=y2-y1, d=dx*ey-dy*ex; if(Math.abs(d)<1e-9) continue;
+      const t=((x1-rx)*ey-(y1-ry)*ex)/d, u=((x1-rx)*dy-(y1-ry)*dx)/d;
+      if(t>0&&u>=0&&u<=1&&t<best) best=t;
+    }
+    const cx=5.5-rx, cy=3.6-ry, b=dx*cx+dy*cy, c=cx*cx+cy*cy-0.09, disc=b*b-c;
+    if(disc>0){const t=b-Math.sqrt(disc); if(t>0&&t<best) best=t;}
+    let r=best*1000+gauss()*8, q=200+Math.random()*30;
+    if(k%37===0) r=0;
+    if(k%53===0){r=500+Math.random()*3000; q=5;}
+    out.push({a,r:Math.round(r),q:Math.round(q)});
+  }
+  return out;
+}
+$("demo").onclick=()=>{$("paste").value="";setData(demoScan(),"Scan de démonstration");};
+
+/* Ajuste taille de carte et position du robot pour contenir tous les points valides */
+function fitMap(){
+  const dir=+$("angdir").value, off=num("angoff"), minI=num("minI"), minD=num("minD"), maxD=num("maxD");
+  let x0=0,x1=0,y0=0,y1=0, n=0;
+  for(const p of pts){
+    if(p.r<minD||p.r>maxD||p.q<minI) continue;
+    const la=(dir*p.a+off)*Math.PI/180, x=p.r/1000*Math.cos(la), y=p.r/1000*Math.sin(la);
+    x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);n++;
+  }
+  if(n){
+    const m=0.5, c=v=>Math.ceil(v*2)/2;
+    $("W").value=c(x1-x0+2*m); $("H").value=c(y1-y0+2*m);
+    $("rx").value=(-x0+m).toFixed(2); $("ry").value=(-y0+m).toFixed(2); $("rth").value=0;
+  }
+  schedule();
+}
+$("fit").onclick=fitMap;
+
+/* ---------- Construction de la carte ---------- */
+function bresenham(x0,y0,x1,y1){
+  const c=[], dx=Math.abs(x1-x0), dy=-Math.abs(y1-y0), sx=x0<x1?1:-1, sy=y0<y1?1:-1; let e=dx+dy;
+  for(;;){ c.push([x0,y0]); if(x0===x1&&y0===y1)break; const e2=2*e; if(e2>=dy){e+=dy;x0+=sx;} if(e2<=dx){e+=dx;y0+=sy;} }
+  return c;
+}
+function build(){
+  const W=num("W"),H=num("H"),res=Math.max(0.01,num("res"));
+  const cols=Math.ceil(W/res), rows=Math.ceil(H/res), N=cols*rows, warn=[];
+  if(N>250000){$("warn").textContent="Grille trop grande ("+N+" cellules) : augmentez la résolution.";return;}
+  const ct=$("ctype").value; let init=+$("init").value;
+  if(ct==="bin"&&init===127) init=0;
+  const val=new Uint8Array(N).fill(init), seen=new Int32Array(N).fill(-1), lastHit=new Int32Array(N).fill(-1), hits=new Uint8Array(N);
+  G={cols,rows,res,val,seen,lastHit,hits,scan:0,ct,init,last:[],used:0,total:pts.length,out:0};
+  const bin=ct==="bin", fm=bin?"d":$("fmode").value, om=bin?"d":$("omode").value;
+  const dec=num("decV"), inc=num("incV"), thr=Math.max(1,num("cnt"));
+  const dir=+$("angdir").value, off=num("angoff"), H0=num("rth")*Math.PI/180, cH=Math.cos(H0), sH=Math.sin(H0);
+  const rx=num("rx"), ry=num("ry"), minI=num("minI"), minD=num("minD"), maxD=num("maxD"), ns=Math.max(1,num("nscans")|0), nz=num("noise");
+  const ri=Math.floor(rx/res), rj=Math.floor(ry/res);
+  if(ri<0||rj<0||ri>=cols||rj>=rows){$("warn").textContent="Le robot est en dehors de la grille.";render();return;}
+  const useBres=$("ray").value==="b", nsamp=Math.max(2,num("nsamp")|0);
+
+  for(let s=0;s<ns;s++){
+    G.scan++; let used=0, out=0;
+    for(const p of pts){
+      if(p.r<=0||p.r<minD||p.r>maxD||p.q<minI) continue;
+      const r=(p.r+(s>0?gauss()*nz:0))/1000, la=(dir*p.a+off)*Math.PI/180;
+      const lx=r*Math.cos(la), ly=r*Math.sin(la);
+      const gx=rx+lx*cH-ly*sH, gy=ry+lx*sH+ly*cH;
+      const i=Math.floor(gx/res), j=Math.floor(gy/res);
+      if(i<0||j<0||i>=cols||j>=rows){out++;continue;}
+      used++; if(s===0) G.last.push([gx,gy]);
+      let cells;
+      if(useBres) cells=bresenham(ri,rj,i,j);
+      else{
+        cells=[]; let pi=-1,pj=-1;
+        for(let k=0;k<nsamp;k++){
+          const t=k/nsamp, ci=Math.floor((rx+t*(gx-rx))/res), cj=Math.floor((ry+t*(gy-ry))/res);
+          if(ci!==pi||cj!==pj){cells.push([ci,cj]);pi=ci;pj=cj;}
+        }
+      }
+      for(const [ci,cj] of cells){
+        if(ci===i&&cj===j) continue;
+        const k=cj*cols+ci; if(k<0||k>=N||ci<0||ci>=cols) continue;
+        val[k]=fm==="d"?0:Math.max(0,val[k]-dec); seen[k]=G.scan;
+      }
+      const k=j*cols+i; seen[k]=G.scan; lastHit[k]=G.scan;
+      if(hits[k]<255) hits[k]++;
+      if(om==="d"||om==="t") val[k]=255;
+      else if(om==="i") val[k]=Math.min(255,val[k]+inc);
+      else val[k]=hits[k]>=thr?255:Math.max(val[k],Math.min(254,127+Math.floor(127*hits[k]/thr)));
+    }
+    G.used=used; G.out=out;
+  }
+  if(G.out) warn.push(G.out+" points hors de la grille (agrandissez la carte).");
+  if(!pts.length) warn.push("Chargez un scan pour construire la carte.");
+  if(!bin&&(om==="t"||om==="c")&&ct!=="cplx") warn.push("Ce marquage utilise une date ou un compteur : choisissez le type « Complexe ».");
+  cleanTemporal(false); cleanSpatial();
+  $("warn").textContent=warn.join(" ");
+  render();
+}
+function cleanTemporal(force){
+  if(!G) return; const {val,seen,lastHit}=G, n=val.length;
+  if(force||$("decayOn").checked){
+    const v=num("decayV"), age=num("decayAge");
+    for(let k=0;k<n;k++) if(seen[k]>=0&&val[k]>0&&G.scan-seen[k]>age) val[k]=Math.max(0,val[k]-v*Math.floor((G.scan-seen[k]-age)));
+  }
+  if(force||$("obsOn").checked){
+    const age=num("obsAge");
+    for(let k=0;k<n;k++) if(lastHit[k]>=0&&val[k]>=200&&G.scan-lastHit[k]>age) val[k]=0;
+  }
+}
+function cleanSpatial(){
+  if(!G||!$("smOn").checked||G.ct==="bin"&&false) return;
+  const {cols,rows,val,seen}=G, R=Math.max(1,num("smR")|0), maj=$("smM").value==="m", src=val.slice();
+  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+    const k=j*cols+i; if(seen[k]<0) continue;
+    let s=0,c=0,o=0;
+    for(let dj=-R;dj<=R;dj++)for(let di=-R;di<=R;di++){
+      const a=i+di,b=j+dj; if(a<0||b<0||a>=cols||b>=rows) continue;
+      const v=src[b*cols+a]; s+=v;c++; if(v>=128)o++;
+    }
+    val[k]=maj?(o*2>c?255:0):Math.round(s/c);
+  }
+}
+$("age").onclick=()=>{if(!G)return;G.scan+=10;cleanTemporal(true);render();};
+
+/* ---------- Affichage ---------- */
+function render(){
+  if(!G) return; const {cols,rows,res,val,seen,ct,init}=G, cv=$("cv"), ctx=cv.getContext("2d");
+  const avail=Math.max(280,Math.min(760,$("view").clientWidth-30)), s=Math.max(1,avail/cols);
+  cv.width=Math.round(cols*s); cv.height=Math.round(rows*s); G.s=s;
+  const X=i=>Math.round(i*s), Y=j=>Math.round((rows-1-j)*s);
+  let nF=0,nO=0,nU=0;
+  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+    const k=j*cols+i, v=val[k], unk=ct!=="bin"&&seen[k]<0&&v===127&&init===127;
+    if(unk){ctx.fillStyle="#b9c2cc";nU++;}
+    else{
+      const g=Math.round(243-(243-34)*(v/255)); ctx.fillStyle="rgb("+g+","+g+","+Math.max(0,g-(v<128?5:0))+")";
+      if(v>=192)nO++; else if(v<=64)nF++; else nU++;
+    }
+    ctx.fillRect(X(i),Y(j),X(i+1)-X(i)+0.5,Y(j-1)-Y(j)+0.5);
+  }
+  if($("sGrid").checked&&s>=6){
+    ctx.strokeStyle="rgba(90,100,110,.25)";ctx.lineWidth=1;ctx.beginPath();
+    for(let i=0;i<=cols;i++){ctx.moveTo(X(i)+.5,0);ctx.lineTo(X(i)+.5,cv.height);}
+    for(let j=0;j<=rows;j++){const y=Math.round(j*s)+.5;ctx.moveTo(0,y);ctx.lineTo(cv.width,y);}
+    ctx.stroke();
+  }
+  const px=x=>x/res*s, py=y=>cv.height-y/res*s;
+  if($("sPts").checked){ctx.fillStyle="#0b9fd6";for(const [x,y] of G.last){ctx.beginPath();ctx.arc(px(x),py(y),Math.max(1.5,s*0.25),0,6.3);ctx.fill();}}
+  if($("sBot").checked){
+    const x=px(num("rx")),y=py(num("ry")),h=num("rth")*Math.PI/180;
+    ctx.fillStyle="#d6402b";ctx.strokeStyle="#d6402b";ctx.lineWidth=2;
+    ctx.beginPath();ctx.arc(x,y,5,0,6.3);ctx.fill();
+    ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+16*Math.cos(h),y-16*Math.sin(h));ctx.stroke();
+  }
+  const N=cols*rows, mem=ct==="bin"?N:ct==="prob"?N:N*6;
+  $("stats").innerHTML="<b>"+cols+" × "+rows+"</b> = "+N+" cellules ("+res+" m). Libres : "+nF+" · occupées : "+nO+" · incertaines ou inconnues : "+nU+".<br>Points utilisés : "+G.used+" sur "+G.total+" (par scan) · scans cumulés : "+G.scan+" · mémoire estimée : "+(mem/1024).toFixed(1)+" Ko"+(mem>150000?" (trop pour un ESP32 sans PSRAM)":"")+".";
+}
+$("cv").addEventListener("mousemove",e=>{
+  if(!G) return; const r=$("cv").getBoundingClientRect(), s=G.s;
+  const i=Math.floor((e.clientX-r.left)*($("cv").width/r.width)/s), j=G.rows-1-Math.floor((e.clientY-r.top)*($("cv").height/r.height)/s);
+  if(i<0||j<0||i>=G.cols||j>=G.rows) return; const k=j*G.cols+i;
+  $("tip").textContent="Cellule ["+i+", "+j+"] · x="+(i*G.res).toFixed(2)+" m, y="+(j*G.res).toFixed(2)+" m · valeur "+G.val[k]+" · impacts "+G.hits[k]+" · dernière observation : "+(G.seen[k]<0?"jamais":"scan "+G.seen[k]);
+});
+
+/* ---------- Export ---------- */
+$("exp").onclick=()=>{
+  if(!G) return; const {cols,rows,res,val}=G, f=$("fmt").value, o=$("out"); let s="";
+  if(f==="v"){for(let j=0;j<rows;j++)s+=Array.from(val.subarray(j*cols,(j+1)*cols)).join(",")+"\n";}
+  else{
+    const b=f==="b";
+    s="#define GRID_COLS "+cols+"\n#define GRID_ROWS "+rows+"\n#define GRID_RES_M "+res+"f\n// gridMap[j][i] : i = x, j = y (j = 0 en bas de la carte)\n"+(b?"bool":"uint8_t")+" gridMap[GRID_ROWS][GRID_COLS] = {\n";
+    for(let j=0;j<rows;j++){const row=Array.from(val.subarray(j*cols,(j+1)*cols),v=>b?(v>=128?1:0):v);s+="  {"+row.join(",")+"},\n";}
+    s+="};\n";
+  }
+  o.style.display="block"; o.value=s; o.focus(); o.select();
+};
+$("mkpng").onclick=()=>{const im=$("png");im.src=$("cv").toDataURL("image/png");im.style.display="block";};
+
+/* ---------- Réglages liés ---------- */
+function sync(){
+  const bin=$("ctype").value==="bin";
+  for(const i of ["fmode","omode","decV","incV","cnt"]) $(i).disabled=bin;
+  if(!bin&&["t","c"].includes($("omode").value)) $("ctype").value="cplx";
+  $("ray").onchange; $("nsamp").disabled=$("ray").value==="b";
+}
+function schedule(){sync();clearTimeout(timer);timer=setTimeout(build,120);}
+document.querySelectorAll("#side input:not([type=file]):not(#paste),#side select").forEach(el=>{
+  if(el.id==="angdir"||el.id==="angoff") el.addEventListener("change",fitMap); else el.addEventListener("input",()=>{ if(el.id==="sGrid"||el.id==="sPts"||el.id==="sBot")render(); else schedule(); });
+});
+$("ctype").addEventListener("change",schedule);
+window.addEventListener("resize",()=>render());
+$("demo").click();
+</script>
+</body>
+</html>
