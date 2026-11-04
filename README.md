@@ -4,6 +4,10 @@ Dépôt du module (3 TP). Tous les outils web sont des **pages HTML autonomes** 
 dans un navigateur (double-clic), aucun serveur ni installation. Le compte rendu est dans
 [`compte_rendu.html`](compte_rendu.html) (à ouvrir dans un navigateur).
 
+Dépôt : https://github.com/VincentEIGSI/carto-loca
+
+> Historique : les commits sont regroupés par TP et ont été créés à la fin du module à partir des outils développés (ils ne reflètent pas le déroulé jour par jour).
+
 ## Organisation
 | Dossier | Contenu |
 |---|---|
