@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Carte en direct du robot</title>
+<style>
+:root{--bg:#f6f5f1;--fg:#1d1d1b;--mut:#6b6a63;--card:#fff;--bd:#d9d6cc;--acc:#0b6b5d}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--fg:#ecebe5;--mut:#9a988e;--card:#1e1e1c;--bd:#38372f;--acc:#4fc3ae}}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif;padding:14px max(16px,env(safe-area-inset-left))}
+h1{font-size:20px;margin:0 0 10px}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+input[type=text]{font:inherit;padding:7px 10px;border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--fg);width:220px}
+button{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid var(--bd);background:var(--card);color:var(--fg);cursor:pointer}
+button.go{background:var(--acc);color:#fff;border-color:var(--acc)}button.stop{background:#c0262d;color:#fff;border-color:#c0262d;font-weight:700}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:12px}@media(max-width:800px){.wrap{grid-template-columns:1fr}}
+canvas{width:100%;background:#000;border-radius:8px;border:1px solid var(--bd);display:block}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:10px 12px;font-size:14px}
+.kv{display:flex;justify-content:space-between;gap:8px}.kv b{font-variant-numeric:tabular-nums}
+label{color:var(--mut);display:inline-flex;gap:4px;align-items:center;margin-right:10px}#msg{color:var(--mut);margin-top:8px;font-size:13px;word-break:break-word}
+</style></head><body>
+<h1>Carte en direct du robot</h1>
+<p style="color:var(--mut);margin:0 0 10px">Se connecter au Wi-Fi <b>RobotSLAM</b>, ouvrir ce fichier depuis l'ordinateur, cliquer <b>Connecter</b> puis <b>Démarrer</b> (compte à rebours de 5 s) : la salle se reconstruit au fur et à mesure. <b>STOP</b> arrête le robot.</p>
+<div class="row"><input type="text" id="url" value="http://192.168.4.1"><button class="go" id="bc">Connecter</button><button id="bs">Démarrer</button><button class="stop" id="bx">STOP</button><button id="bv">Murs extraits</button><button id="bp">Image PNG</button></div>
+<div class="row"><label><input type="checkbox" id="lt" checked>Trajectoire</label><label><input type="checkbox" id="lv" checked>Murs extraits</label><label><input type="checkbox" id="lg" checked>Quadrillage 1 m</label></div>
+<div class="wrap"><canvas id="cv" width="1100" height="800"></canvas>
+<div class="card"><div class="kv"><span>état</span><b id="s0">–</b></div><div class="kv"><span>pas</span><b id="s1">–</b></div><div class="kv"><span>distance</span><b id="s2">–</b></div><div class="kv"><span>surface</span><b id="s3">–</b></div>
+<div class="kv"><span>x, y</span><b id="s4">–</b></div><div class="kv"><span>angle</span><b id="s5">–</b></div><div class="kv"><span>qualité recalage</span><b id="s6">–</b></div><div class="kv"><span>recalages refusés</span><b id="s7">–</b></div>
+<div class="kv"><span>vitesse avance</span><b id="s8">–</b></div><div class="kv"><span>vitesse côté</span><b id="s9">–</b></div><div id="msg"></div></div></div>
+<script>
+const $=id=>document.getElementById(id),cv=$('cv'),g=cv.getContext('2d');
+let base=()=>$('url').value.replace(/\/$/,''),grid=null,traj=[],vecs=[],st=null,timer=null,busy=false;
+async function jget(p,t){const r=await fetch(base()+p);return t?r.text():r.json()}
+async function cmd(p){try{await fetch(base()+p)}catch(e){$('msg').textContent='Robot injoignable : '+e.message}}
+async function poll(){if(busy)return;busy=true;try{
+ st=await jget('/status');
+ $('s0').textContent=st.state;$('s1').textContent=st.steps;$('s2').textContent=st.dist.toFixed(1)+' m';$('s3').textContent=st.area.toFixed(0)+' m²';
+ $('s4').textContent=st.x.toFixed(2)+', '+st.y.toFixed(2)+' m';$('s5').textContent=st.th.toFixed(0)+'°';$('s6').textContent=(100*st.q).toFixed(0)+' %';$('s7').textContent=st.rejects;
+ $('s8').textContent=st.vF.toFixed(3)+' m/s';$('s9').textContent=st.vS.toFixed(3)+' m/s';$('msg').textContent=st.msg;
+ if(st.state!='IDLE'&&st.state!='COUNTDOWN'){const l=traj[traj.length-1];if(!l||Math.hypot(l[0]-st.x,l[1]-st.y)>0.02)traj.push([st.x,st.y]);
+  const t=await jget('/map.txt',1);parseMap(t);if(st.state=='FINISHED'&&!vecs.length)getVec()}
+ draw()}catch(e){$('msg').textContent='Robot injoignable : '+e.message}busy=false}
+function parseMap(t){const L=t.split('\n'),h=L[0].split(' ').map(Number);grid={i0:h[0],j0:h[1],w:h[2],h:h[3],res:h[4],x0:h[5],y0:h[6],rows:L.slice(1,1+h[3])}}
+async function getVec(){try{const t=await jget('/vector.txt',1);vecs=t.split('\n').filter(l=>l&&l[0]!='#').map(l=>l.split(',').map(Number)).filter(a=>a.length==4);draw()}catch(e){}}
+function draw(){g.fillStyle='#000';g.fillRect(0,0,cv.width,cv.height);if(!grid||!grid.w)return;
+ const m=40,xA=grid.x0+grid.i0*grid.res,yB=grid.y0+grid.j0*grid.res,W=grid.w*grid.res,H=grid.h*grid.res;
+ let minx=xA,maxx=xA+W,miny=yB,maxy=yB+H;for(const p of traj){minx=Math.min(minx,p[0]);maxx=Math.max(maxx,p[0]);miny=Math.min(miny,p[1]);maxy=Math.max(maxy,p[1])}
+ const k=Math.min((cv.width-2*m)/(maxx-minx),(cv.height-2*m)/(maxy-miny)),X=x=>m+(x-minx)*k,Y=y=>cv.height-m-(y-miny)*k;
+ for(let r=0;r<grid.h;r++){const row=grid.rows[r]||'',y=yB+(grid.h-1-r)*grid.res;for(let i=0;i<grid.w;i++){const c=row[i];if(c=='#')g.fillStyle='#fff';else if(c=='.')g.fillStyle='#4a4a4a';else continue;g.fillRect(X(xA+i*grid.res),Y(y+grid.res),grid.res*k+.6,grid.res*k+.6)}}
+ if($('lg').checked){g.strokeStyle='rgba(120,160,255,.25)';g.fillStyle='rgba(160,190,255,.7)';g.font='12px sans-serif';g.lineWidth=1;g.beginPath();
+  for(let x=Math.ceil(minx);x<=maxx;x++){g.moveTo(X(x),Y(miny));g.lineTo(X(x),Y(maxy));g.fillText(x+' m',X(x)+2,cv.height-m+14)}
+  for(let y=Math.ceil(miny);y<=maxy;y++){g.moveTo(X(minx),Y(y));g.lineTo(X(maxx),Y(y));g.fillText(y+' m',2,Y(y)-2)}g.stroke()}
+ if($('lv').checked){g.strokeStyle='#ffd23f';g.lineWidth=3;for(const a of vecs){g.beginPath();g.moveTo(X(a[0]),Y(a[1]));g.lineTo(X(a[2]),Y(a[3]));g.stroke()}}
+ if($('lt').checked&&traj.length>1){g.strokeStyle='#3fd0ff';g.lineWidth=2;g.beginPath();traj.forEach((p,i)=>i?g.lineTo(X(p[0]),Y(p[1])):g.moveTo(X(p[0]),Y(p[1])));g.stroke()}
+ if(st){const a=st.th*Math.PI/180,px=X(st.x),py=Y(st.y);g.fillStyle='#ff4040';g.beginPath();g.arc(px,py,9,0,7);g.fill();g.strokeStyle='#ff4040';g.lineWidth=3;g.beginPath();g.moveTo(px,py);g.lineTo(px+24*Math.cos(a),py-24*Math.sin(a));g.stroke()}}
+$('bc').onclick=()=>{traj=[];vecs=[];grid=null;clearInterval(timer);poll();timer=setInterval(poll,1500)};
+$('bs').onclick=()=>{traj=[];vecs=[];cmd('/start')};$('bx').onclick=()=>cmd('/stop');$('bv').onclick=getVec;
+$('bp').onclick=()=>{const a=document.createElement('a');a.href=cv.toDataURL('image/png');a.download='carte_robot.png';a.click()};
+['lt','lv','lg'].forEach(i=>$(i).onchange=draw);
+</script></body></html>

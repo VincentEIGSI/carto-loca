@@ -1,0 +1,1769 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Exploration SLAM du robot</title>
+<style>
+/* Mise en page : panneau de réglages à gauche, carte interactive à droite, démarche et tests en dessous. */
+:root{--bg:#eef1f4;--surface:#ffffff;--text:#1b2430;--muted:#5d6b7a;--border:#cfd6de;--accent:#0b6e8a;--accent-t:#ffffff;--warn:#b4532a;--good:#1f8a4c;--sel-a:#0b8fc0;--sel-b:#c0359e;--cv:#0b1220;--cv-grid:#1c2740;--cv-txt:#8ea0ba;--mono:ui-monospace,Menlo,Consolas,monospace;
+padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10161d;--surface:#18212b;--text:#e6ebf0;--muted:#97a5b3;--border:#2b3846;--accent:#4cc3e0;--accent-t:#06232c;--warn:#f0a070;--good:#4cd08a;--sel-a:#3cc8f5;--sel-b:#f06cd0;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10161d;--surface:#18212b;--text:#e6ebf0;--muted:#97a5b3;--border:#2b3846;--accent:#4cc3e0;--accent-t:#06232c;--warn:#f0a070;--good:#4cd08a;--sel-a:#3cc8f5;--sel-b:#f06cd0;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:8px 32px}
+.wrap{max-width:1280px;margin:auto}
+h1{margin:12px 0 4px;font:700 26px/1.2 Georgia,"Times New Roman",serif;text-wrap:balance}
+h2{font:700 20px/1.3 Georgia,serif;margin:22px 0 10px}
+header p{margin:0;color:var(--muted);max-width:80ch}
+.layout{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);gap:16px;margin-top:14px;align-items:start}
+@media(max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}}
+aside{min-width:0}
+details{background:var(--surface);border:1px solid var(--border);border-radius:8px;margin-bottom:10px}
+summary{cursor:pointer;padding:10px 14px;font-weight:600}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.body{padding:2px 14px 14px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.full{grid-column:1/-1}
+label{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--muted);min-width:0}
+label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--text)}
+select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:6px 8px;width:100%}
+input{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:6px 8px;width:100%;min-width:0}
+input[type=checkbox]{width:auto}
+button{font:inherit;font-weight:600;border:1px solid var(--accent);background:var(--accent);color:var(--accent-t);border-radius:6px;padding:7px 12px;cursor:pointer}
+button.ghost{background:transparent;color:var(--accent)}
+button:disabled{opacity:.4;cursor:not-allowed}
+.hint{grid-column:1/-1;font-size:12.5px;color:var(--muted);margin:0}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:14px;min-width:0}
+#cvw{border:1px solid var(--border);border-radius:6px;line-height:0;overflow:hidden;background:var(--cv)}
+canvas{display:block;width:100%;touch-action:none;cursor:crosshair}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.leg{display:flex;flex-wrap:wrap;gap:14px;margin:8px 0;font-size:13px;color:var(--muted)}
+.leg i{display:inline-block;width:18px;height:0;border-top:3px solid;vertical-align:middle;margin-right:5px}
+.leg i.d{border-top-style:dashed}
+.segs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;grid-column:1/-1}
+.res{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-top:10px}
+.res>div{border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:13.5px;min-width:0}
+.res h3{margin:0 0 6px;font:700 14px/1.3 "Segoe UI",system-ui,sans-serif}
+.res .kv{display:flex;justify-content:space-between;gap:10px}
+.res .kv span:last-child{font-variant-numeric:tabular-nums;font-family:var(--mono);font-size:12.5px;text-align:right}
+.ok{color:var(--good);font-weight:600}.ko{color:var(--warn);font-weight:600}
+.scroll{overflow:auto;max-width:100%}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:4px 8px;border-bottom:1px solid var(--border);text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}
+tr.k{cursor:pointer}tr.sa{background:rgba(60,200,245,.16)}tr.sb{background:rgba(240,108,208,.16)}
+#segtbl{max-height:260px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+#why{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:12px;align-items:start}
+#why details{margin:0}#why .b{padding:0 14px 12px;font-size:14px}#why p{margin:6px 0}
+code{font-family:var(--mono);font-size:12.5px}
+</style>
+<style>
+[hidden]{display:none!important}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:10px 0}
+.cards>div{border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:13.5px;min-width:0}
+.cards h3{margin:0 0 6px;font:700 14px/1.3 "Segoe UI",system-ui,sans-serif}
+.kv{display:flex;justify-content:space-between;gap:10px}
+.kv span:last-child{font-variant-numeric:tabular-nums;font-family:var(--mono);font-size:12.5px;text-align:right}
+.pill{display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:13px;border:1px solid var(--border)}
+.pill.g{color:var(--good);border-color:var(--good)}.pill.w{color:var(--warn);border-color:var(--warn)}.pill.m{color:var(--muted)}
+#log{font:12px/1.5 var(--mono);color:var(--muted);max-height:170px;overflow:auto;white-space:pre-wrap;border:1px solid var(--border);border-radius:6px;padding:6px 8px;margin-top:6px}
+button.stop{background:#c0262d;border-color:#c0262d;color:#fff;font-size:16px;padding:9px 18px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.src{display:none;grid-column:1/-1;gap:10px;grid-template-columns:1fr 1fr}.src.on{display:grid}
+.warnbox{border:1px solid var(--warn);border-radius:8px;padding:8px 12px;font-size:13.5px;color:var(--text);background:rgba(180,83,42,.08)}
+.leg label{flex-direction:row;align-items:center;gap:5px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>Exploration SLAM du robot</h1>
+<p>Le robot se déplace tout seul, scanne avec le LD06, se localise sur la carte qu’il construit et choisit la prochaine zone inconnue à visiter, jusqu’à ce que la salle soit entièrement cartographiée. Sans matériel, un robot simulé joue le même rôle.</p>
+</header>
+<div class="layout">
+<aside>
+<details open><summary>1. Robot</summary><div class="body">
+<label class="full">Source<select id="srcSel"><option value="sim">Simulation (sans matériel)</option><option value="http">Robot ESP32 (HTTP)</option></select></label>
+<div class="src on" id="src_sim">
+<label class="full">Salle simulée<select id="simWorld"><option value="scans">Votre salle, reconstruite à partir des scans 03 à 09</option><option value="L">Salle avec porte, meuble et pilier</option><option value="rect">Rectangle vide 6 × 4 m</option><option value="map">Carte brute des 7 scans (murs troués, difficile)</option><option value="file">Carte vectorielle chargée</option></select></label>
+<label>Vitesse de simulation ×<input type="number" id="simSpeed" value="25" min="1" max="2000"></label>
+<label>Glissement des roues (%)<input type="number" id="simSlip" value="10" min="0" max="40"></label>
+<label class="full">Carte vectorielle comme salle simulée<input type="file" id="worldFile" accept=".txt,.csv,.json"></label>
+<p class="hint">Le simulateur se déplace avec des vitesses différentes de celles que le programme croit, comme un vrai robot, pour tester l’apprentissage de la calibration et le recalage.</p>
+</div>
+<div class="src" id="src_http">
+<label class="full">Adresse du robot<input type="text" id="url" value="http://192.168.4.1"></label>
+<div class="full ctl"><button type="button" id="bConn" class="ghost">Tester la connexion</button><span id="connInfo" class="hint"></span></div>
+<p class="hint">Se connecter au Wi-Fi du robot, puis ouvrir ce fichier depuis l’ordinateur (pas depuis un lien web : le navigateur bloquerait les requêtes HTTP). Le robot doit autoriser les requêtes d’une autre origine (CORS), comme pour l’appli RobotControl.</p>
+</div>
+</div></details>
+
+<details open><summary>2. Exploration</summary><div class="body">
+<label>Pas max (m)<input type="number" id="stepMax" value="0.30" step="0.05" min="0.05" max="1"></label>
+<label>Rayon du robot (m)<input type="number" id="rRobot" value="0.14" step="0.01" min="0.05" max="0.5"></label>
+<label>Marge de sécurité (m)<input type="number" id="margin" value="0.08" step="0.01" min="0" max="0.5"></label>
+<label>Attente après mouvement (ms)<input type="number" id="settle" value="450" step="50" min="0"></label>
+<label>Frontière min. (cellules)<input type="number" id="minF" value="4" min="1" max="50"></label>
+<label>Nombre de pas max<input type="number" id="maxSteps" value="250" min="1"></label>
+<label>Départ x (m)<input type="number" id="x0" value="0" step="0.1"></label><label>Départ y (m)<input type="number" id="y0" value="0" step="0.1"></label>
+<label class="full">Départ θ (°)<input type="number" id="th0" value="0" step="5"></label>
+<p class="hint">Pose du robot au début, dans le repère de votre carte. Laisser 0, 0, 0° pour que la carte soit dans le repère du robot au départ ; mettre la pose du scan 03 pour retrouver le repère de votre carte vectorielle.</p>
+<label class="chk full"><input type="checkbox" id="slam" checked> Recaler la position par comparaison scan / carte (SLAM)</label>
+<label>Seuil d’acceptation (%)<input type="number" id="qThr" value="60" min="20" max="95"></label>
+<label>Portée utile (m)<input type="number" id="maxRange" value="8" step="0.5" min="1" max="12"></label>
+<label class="chk full"><input type="checkbox" id="safe"> Le robot est au sol, la zone est dégagée et je garde la main sur STOP (obligatoire avec le vrai robot)</label>
+</div></details>
+
+<details><summary>3. Mouvements du robot</summary><div class="body">
+<label>Avance (m/s)<input type="number" id="vF" value="0.20" step="0.01" min="0.02"></label>
+<label>Côté (m/s)<input type="number" id="vS" value="0.16" step="0.01" min="0.02"></label>
+<label>Rotation (°/s)<input type="number" id="vR" value="60" step="5" min="5"></label>
+<label>Durée manuelle (ms)<input type="number" id="manMs" value="300" step="50" min="50" max="2000"></label>
+<label class="chk full"><input type="checkbox" id="learn" checked> Apprendre ces vitesses pendant l’exploration</label>
+<label class="chk full"><input type="checkbox" id="halfRot" checked> Rotation : le robot divise la durée par deux</label>
+<label class="chk full"><input type="checkbox" id="sendPose"> Envoyer la pose estimée au robot (/pose) à chaque pas</label>
+<label class="chk full"><input type="checkbox" id="flip"> Inverser le sens des angles du LiDAR</label>
+<label>Décalage d’angle (°)<input type="number" id="angOff" value="0" step="1"></label>
+<label>Intensité min.<input type="number" id="minInt" value="0" min="0" max="255"></label>
+<p class="hint">Les vitesses de départ n’ont pas besoin d’être exactes : à chaque pas, la distance réellement parcourue (mesurée par le scan) corrige la vitesse apprise. Clavier en mode manuel : I/K avant/arrière, J/L gauche/droite, U/O rotation, espace = arrêt.</p>
+</div></details>
+
+<details open><summary>4. Résultats et exports</summary><div class="body">
+<label class="chk full"><input type="checkbox" id="rectify" checked> Carte vectorielle « propre » (murs sur les axes de la salle)</label>
+<div class="full ctl"><button type="button" id="bVec">Extraire la carte vectorielle</button></div>
+<div class="full ctl"><button type="button" id="bExpVec" class="ghost">Carte vectorielle (.txt)</button><button type="button" id="bExpJson" class="ghost">… (.json)</button></div>
+<div class="full ctl"><button type="button" id="bExpGrid" class="ghost">Grille (.csv)</button><button type="button" id="bExpTraj" class="ghost">Trajectoire (.csv)</button><button type="button" id="bExpPng" class="ghost">Image (.png)</button></div>
+<p class="hint">Le .txt est au format des outils du module (x1,y1,x2,y2 en mètres) : il s’importe dans RobotControl (touche V) et dans l’outil de carte.</p>
+</div></details>
+</aside>
+
+<main class="panel">
+<div class="ctl">
+<button type="button" id="bStart">Démarrer l’exploration</button>
+<button type="button" id="bPause" class="ghost" disabled>Pause</button>
+<button type="button" id="bStep" class="ghost">Un seul pas</button>
+<button type="button" id="bReset" class="ghost">Tout effacer</button>
+<button type="button" id="bStop" class="stop">STOP</button>
+<span id="state" class="pill m">prêt</span>
+</div>
+<div id="cvw"><canvas id="cv" width="1000" height="640"></canvas></div>
+<div class="leg" id="layers">
+<label><input type="checkbox" id="lGrid" checked> Carte</label>
+<label><input type="checkbox" id="lVec" checked> Murs extraits</label>
+<label><input type="checkbox" id="lTraj" checked> Trajectoire estimée</label>
+<label><input type="checkbox" id="lOdo"> Odométrie seule</label>
+<label><input type="checkbox" id="lScan" checked> Scan courant</label>
+<label><input type="checkbox" id="lFront" checked> Frontières et chemin</label>
+<label><input type="checkbox" id="lTruth" checked> Vérité simulée</label>
+<button type="button" id="bFit" class="ghost" style="padding:3px 10px">Recentrer</button>
+</div>
+<div class="cards">
+<div><h3>Position estimée</h3>
+<div class="kv"><span>x</span><span id="kx">–</span></div><div class="kv"><span>y</span><span id="ky">–</span></div><div class="kv"><span>θ</span><span id="kt">–</span></div>
+<div class="kv"><span>qualité du recalage</span><span id="kq">–</span></div><div class="kv"><span>temps de recalage</span><span id="kms">–</span></div></div>
+<div><h3>Exploration</h3>
+<div class="kv"><span>pas effectués</span><span id="ks">0</span></div><div class="kv"><span>distance parcourue</span><span id="kd">0 m</span></div>
+<div class="kv"><span>surface explorée</span><span id="ka">0 m²</span></div><div class="kv"><span>zones inconnues repérées</span><span id="kf">–</span></div>
+<div class="kv"><span>recalages refusés</span><span id="kr">0</span></div></div>
+<div><h3>Vitesses apprises</h3>
+<div class="kv"><span>avance</span><span id="kvf">–</span></div><div class="kv"><span>côté</span><span id="kvs">–</span></div><div class="kv"><span>rotation</span><span id="kvr">–</span></div>
+<div class="kv"><span>mur d’obstacle devant</span><span id="kcl">–</span></div></div>
+<div id="evalCard"><h3>Contrôle (simulation)</h3>
+<div class="kv"><span>erreur de position (moy / max)</span><span id="ke1">–</span></div><div class="kv"><span>… sans recalage (odométrie)</span><span id="ke2">–</span></div>
+<div class="kv"><span>murs réels retrouvés</span><span id="ke3">–</span></div><div class="kv"><span>cases occupées justes</span><span id="ke4">–</span></div></div>
+</div>
+<div id="log"></div>
+</main>
+</div>
+<h2>Démarche</h2>
+<div id="why"><details open><summary>Boucle de fonctionnement</summary><div class="b">
+<p><b>1. Scanner</b> : le robot envoie un tour complet du LD06 (GET /scan, 8 octets de pose + 5 octets par point).</p>
+<p><b>2. Se localiser</b> : la position prévue (position précédente + mouvement commandé) sert de point de départ ; une recherche multi-résolution cherche la pose pour laquelle le scan colle le mieux à la carte déjà construite (champ de vraisemblance = distance à l’obstacle le plus proche). Si moins de 60 % des points tombent à moins de 10 cm d’un mur connu, le recalage est refusé.</p>
+<p><b>3. Cartographier</b> : chaque point est tracé depuis le robot : les cases traversées deviennent plus libres, la case touchée plus occupée (grille 5 cm, log-odds).</p>
+<p><b>4. Choisir où aller</b> : une frontière est une case libre voisine d’une case jamais vue. Un parcours de plus court chemin (en évitant rayon du robot + marge) trouve la frontière accessible la moins chère ; le robot s’y dirige par pas de 30 cm.</p>
+<p><b>5. Commander</b> : le déplacement se fait en translation (le robot est mécanum) : /forward, /backward, /left ou /right, avec une durée = distance / vitesse apprise, jamais plus longue que la distance libre mesurée devant lui.</p>
+</div></details>
+<details><summary>Pourquoi le recalage est indispensable</summary><div class="b">
+<p>Le robot n’a ni encodeurs ni gyroscope : la seule odométrie est « durée de commande × vitesse ». Les roues glissent, la vitesse change avec la batterie. Cocher « Odométrie seule » montre la trajectoire qu’on obtiendrait sans scans : elle dérive de plusieurs dizaines de centimètres alors que la trajectoire recalée reste sur les murs.</p>
+<p>Comme chaque scan est comparé à la <b>carte entière</b> (et pas seulement au scan précédent), revenir dans une zone déjà vue corrige automatiquement la dérive accumulée : c’est une fermeture de boucle simple.</p>
+</div></details>
+<details><summary>Sécurité</summary><div class="b">
+<p>Trois protections : (1) les zones à moins de « rayon + marge » d’un mur sont interdites au planificateur ; (2) avant chaque commande, le LiDAR mesure la distance libre dans la direction du mouvement et la durée est raccourcie, ou la cible abandonnée ; (3) le bouton STOP (ou la barre d’espace) envoie /stop immédiatement. Le robot s’arrête aussi si la localisation est perdue trois fois de suite.</p>
+</div></details>
+<details><summary>Limites connues</summary><div class="b">
+<p>La localisation suppose un environnement fixe (pas de personnes qui bougent). Une salle très symétrique ou un long couloir sans repère peut tromper le recalage dans la direction du couloir. Il n’y a pas de relocalisation globale : si la position est perdue, le robot s’arrête. Les vitres et surfaces noires renvoient mal le laser et créent des trous dans la carte. Le test sur le robot réel reste à faire : la simulation valide la logique, pas le câblage ni les sens de rotation (cases « inverser le sens des angles » et signes des commandes à vérifier avec quelques pas manuels).</p>
+</div></details>
+</div>
+</div>
+<script>
+const GEO=(function(){
+const R2D=180/Math.PI, EPS=1e-9;
+const sub=(p,q)=>[p[0]-q[0],p[1]-q[1]], dot=(u,v)=>u[0]*v[0]+u[1]*v[1], cross=(u,v)=>u[0]*v[1]-u[1]*v[0], norm=u=>Math.hypot(u[0],u[1]);
+const dir=s=>sub(s.b,s.a), len=s=>norm(dir(s)), mid=s=>[(s.a[0]+s.b[0])/2,(s.a[1]+s.b[1])/2];
+const mk=(x1,y1,x2,y2)=>({a:[x1,y1],b:[x2,y2]});
+const dpl=(p,s)=>Math.abs(cross(dir(s),sub(p,s.a)))/len(s);
+
+function angle(s1,s2,eps=EPS){
+  const d1=dir(s1),d2=dir(s2);
+  if(norm(d1)<=eps||norm(d2)<=eps) return null;
+  const c=cross(d1,d2),d=dot(d1,d2);
+  const directed=Math.atan2(Math.abs(c),d)*R2D;
+  return {signed:Math.atan2(c,d)*R2D,directed,lines:Math.min(directed,180-directed)};
+}
+function isClose(s1,s2,tol,eps=EPS){
+  const A=angle(s1,s2,eps); if(!A) return {close:false,reason:"segment dégénéré"};
+  const perp=Math.max(dpl(s2.a,s1),dpl(s2.b,s1),dpl(s1.a,s2),dpl(s1.b,s2));
+  const ref=len(s1)>=len(s2)?s1:s2, d=dir(ref), L=norm(d), u=[d[0]/L,d[1]/L];
+  const iv=s=>{const p=dot(sub(s.a,ref.a),u),q=dot(sub(s.b,ref.a),u);return[Math.min(p,q),Math.max(p,q)];};
+  const [l1,h1]=iv(s1),[l2,h2]=iv(s2), gap=Math.max(0,l2-h1,l1-h2);
+  const okA=A.lines<=tol.ang+eps, okD=perp<=tol.dist+eps, okG=gap<=tol.gap+eps;
+  return {close:okA&&okD&&okG,angle:A.lines,perp,gap,okA,okD,okG};
+}
+function merge(s1,s2,w1=1,w2=1){
+  const d1=dir(s1),d2=dir(s2),l1=norm(d1),l2=norm(d2),L1=l1*w1,L2=l2*w2;
+  if(l1<=EPS||l2<=EPS) return null;
+  const t1=Math.atan2(d1[1],d1[0]),t2=Math.atan2(d2[1],d2[0]);
+  const sx=L1*Math.cos(2*t1)+L2*Math.cos(2*t2), sy=L1*Math.sin(2*t1)+L2*Math.sin(2*t2);
+  if(Math.hypot(sx,sy)<1e-9*(L1+L2)) return null;
+  const th=0.5*Math.atan2(sy,sx); let u=[Math.cos(th),Math.sin(th)]; if(dot(u,d1)<0) u=[-u[0],-u[1]];
+  const m1=mid(s1),m2=mid(s2),W=L1+L2, c=[(L1*m1[0]+L2*m2[0])/W,(L1*m1[1]+L2*m2[1])/W];
+  const ts=[s1.a,s1.b,s2.a,s2.b].map(p=>dot(sub(p,c),u)), lo=Math.min(...ts), hi=Math.max(...ts);
+  return {a:[c[0]+lo*u[0],c[1]+lo*u[1]],b:[c[0]+hi*u[0],c[1]+hi*u[1]]};
+}
+function intersect(s1,s2,eps=EPS){
+  const d1=dir(s1),d2=dir(s2),L1=norm(d1),L2=norm(d2);
+  if(L1<=eps||L2<=eps) return {type:"degenerate"};
+  const den=cross(d1,d2), r=sub(s2.a,s1.a);
+  if(Math.abs(den)<=eps*Math.min(L1,L2)) return {type:dpl(s2.a,s1)<=eps?"collinear":"parallel"};
+  const t=cross(r,d2)/den, u=cross(r,d1)/den, p=[s1.a[0]+t*d1[0],s1.a[1]+t*d1[1]];
+  const on1=t*L1>=-eps&&t*L1<=L1+eps, on2=u*L2>=-eps&&u*L2<=L2+eps;
+  return {type:(on1&&on2)?"point":"none",p,t,u,on1,on2};
+}
+function splitKeepLongest(s,c,eps=EPS){
+  const I=intersect(s,c,eps);
+  if(I.type==="degenerate") return {cut:false,segment:s,reason:"segment dégénéré"};
+  if(I.type==="collinear") return {cut:false,segment:s,reason:"segments colinéaires : jamais découpés"};
+  if(I.type==="parallel") return {cut:false,segment:s,reason:"segments parallèles"};
+  if(I.type==="none") return {cut:false,segment:s,reason:"pas d’intersection sur les deux segments"};
+  const L=len(s), L1=I.t*L, L2=L-L1;
+  if(L1<=eps||L2<=eps) return {cut:false,segment:s,point:I.p,reason:"intersection à une extrémité : rien à découper"};
+  const P=I.p, keepFirst=L1>=L2-eps;
+  return {cut:true,point:P,L1,L2,keptSide:keepFirst?"premier":"second",
+    segment:keepFirst?{a:s.a.slice(),b:P}:{a:P,b:s.b.slice()},
+    removed:keepFirst?{a:P,b:s.b.slice()}:{a:s.a.slice(),b:P}};
+}
+/* ---- extraction ---- */
+function fitLine(c){
+  const m=c.length; let mx=0,my=0; for(const p of c){mx+=p.x;my+=p.y;} mx/=m;my/=m;
+  let sxx=0,syy=0,sxy=0; for(const p of c){const dx=p.x-mx,dy=p.y-my;sxx+=dx*dx;syy+=dy*dy;sxy+=dx*dy;}
+  const th=0.5*Math.atan2(2*sxy,sxx-syy), u=[Math.cos(th),Math.sin(th)];
+  let lo=1e18,hi=-1e18,s2=0,mxr=0;
+  for(const p of c){const dx=p.x-mx,dy=p.y-my,t=dx*u[0]+dy*u[1],r=Math.abs(dx*u[1]-dy*u[0]);if(t<lo)lo=t;if(t>hi)hi=t;s2+=r*r;if(r>mxr)mxr=r;}
+  return {a:[mx+lo*u[0],my+lo*u[1]],b:[mx+hi*u[0],my+hi*u[1]],n:m,rms:Math.sqrt(s2/m),maxRes:mxr};
+}
+function extractSegments(P,opt){
+  const o=Object.assign({gap0:0.25,gapK:3,dMax:0.05,nMin:6,lMin:0.3},opt);
+  const pts=P.slice().sort((p,q)=>p.a-q.a), n=pts.length; if(n<2) return [];
+  const brk=new Array(n).fill(false); let anyBrk=false;
+  for(let i=0;i<n;i++){
+    const p=pts[(i+n-1)%n],q=pts[i]; let da=(q.a-p.a)%360; if(da<0) da+=360;
+    brk[i]=Math.hypot(q.x-p.x,q.y-p.y)>o.gap0+o.gapK*Math.max(p.r,q.r)*da*Math.PI/180; if(brk[i]) anyBrk=true;
+  }
+  let start=0; if(anyBrk){while(!brk[start]) start++;}
+  const clusters=[]; let cur=[];
+  for(let k=0;k<n;k++){const i=(start+k)%n; if(brk[i]&&k>0){clusters.push(cur);cur=[];} cur.push(pts[i]);}
+  clusters.push(cur);
+  const split=(c,i0,i1,out)=>{
+    if(i1-i0<2){out.push([i0,i1]);return;}
+    const A=c[i0],B=c[i1],dx=B.x-A.x,dy=B.y-A.y,Ld=Math.hypot(dx,dy); let best=-1,bi=-1;
+    for(let i=i0+1;i<i1;i++){const d=Ld>1e-9?Math.abs(dx*(c[i].y-A.y)-dy*(c[i].x-A.x))/Ld:Math.hypot(c[i].x-A.x,c[i].y-A.y);if(d>best){best=d;bi=i;}}
+    if(best>o.dMax){split(c,i0,bi,out);split(c,bi,i1,out);} else out.push([i0,i1]);
+  };
+  const result=[];
+  for(const c of clusters){
+    const ranges=[]; split(c,0,c.length-1,ranges);
+    let groups=ranges.map(r=>c.slice(r[0],r[1]+1));
+    if(!anyBrk&&groups.length>1){ // contour fermé : recoller le dernier et le premier morceau s’ils sont alignés
+      const u=groups[groups.length-1].concat(groups[0]), f=fitLine(u);
+      if(f.maxRes<=o.dMax){groups=[u].concat(groups.slice(1,-1));}
+    }
+    for(const g of groups){
+      if(g.length<o.nMin) continue;
+      const f=fitLine(g); if(len(f)<o.lMin) continue;
+      result.push(f);
+    }
+  }
+  return result;
+}
+/* ---- liaison : trous colinéaires puis coins / jonctions en T ---- */
+function linkWalls(list,o,eps=EPS){
+  let G=list.map(g=>Object.assign({},g,{a:g.a.slice(),b:g.b.slice()})),nMerge=0,nCorner=0,nT=0;
+  const tl={ang:o.ang,dist:o.dist,gap:o.link};
+  let ch=true,guard=0;
+  while(ch&&guard++<300){ch=false;
+    for(let i=0;i<G.length&&!ch;i++)for(let j=i+1;j<G.length;j++){
+      if(GEO_isClose(G[i],G[j],tl,eps)){const m=merge(G[i],G[j]);if(m){G[i]=Object.assign({},G[i],{a:m.a,b:m.b,n:(G[i].n||0)+(G[j].n||0)});G.splice(j,1);nMerge++;ch=true;break;}}}}
+  const used=new Set();
+  while(true){
+    let best=null;
+    for(let i=0;i<G.length;i++)for(let j=i+1;j<G.length;j++){
+      const A=angle(G[i],G[j],eps); if(!A||A.lines<o.minAngle) continue;
+      const d1=dir(G[i]),d2=dir(G[j]),L1=norm(d1),L2=norm(d2),den=cross(d1,d2),r=sub(G[j].a,G[i].a);
+      const t1=cross(r,d2)/den*L1, t2=cross(r,d1)/den*L2, I=[G[i].a[0]+t1/L1*d1[0],G[i].a[1]+t1/L1*d1[1]];
+      const side=(t,L)=>{ // 0 = extrémité a, 1 = b, 2 = intérieur, -1 = hors portée
+        const da=Math.abs(t),db=Math.abs(t-L);
+        if(t>=-o.snap&&t<=L+o.snap){ if(da<=o.snap&&da<=db) return {k:0,d:da}; if(db<=o.snap) return {k:1,d:db}; return {k:2,d:0}; }
+        return {k:-1,d:0}; };
+      const s1=side(t1,L1),s2=side(t2,L2);
+      if(s1.k<0||s2.k<0||(s1.k===2&&s2.k===2)) continue;
+      const mv=[];
+      if(s1.k<2&&!used.has(i+":"+s1.k)) mv.push([i,s1.k,s1.d]); else if(s1.k<2) continue;
+      if(s2.k<2&&!used.has(j+":"+s2.k)) mv.push([j,s2.k,s2.d]); else if(s2.k<2) continue;
+      const cost=mv.reduce((q,z)=>q+z[2],0);
+      if(!best||cost<best.cost) best={cost,mv,I,corner:mv.length===2};
+    }
+    if(!best) break;
+    for(const [i,k] of best.mv){ if(k===0) G[i].a=best.I.slice(); else G[i].b=best.I.slice(); used.add(i+":"+k); }
+    if(best.corner) nCorner++; else nT++;
+  }
+  return {segs:G,nMerge,nCorner,nT};
+}
+function GEO_isClose(s1,s2,tl,eps){return isClose(s1,s2,tl,eps).close;}
+/* ---- extraction par alignement (RANSAC local) : tolère les trous le long d'une droite ---- */
+function extractRansac(P,o){
+  o=Object.assign({dMax:0.05,nMin:5,lMin:0.3,gapLine:0.8,maxLines:80,minDens:0},o);
+  let pts=P.map(p=>({x:p.x,y:p.y})),out=[],seed=12345;
+  const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
+  for(let L=0;L<o.maxLines&&pts.length>=o.nMin;L++){
+    const n=pts.length;
+    const nb=pts.map((p,i)=>{const d=[];for(let j=0;j<n;j++){if(j===i)continue;const e=Math.hypot(pts[j].x-p.x,pts[j].y-p.y);if(e<=1.2)d.push([e,j]);}d.sort((a,b)=>a[0]-b[0]);return d.slice(0,10).map(z=>z[1]);});
+    let best=null;const iters=Math.min(1200,3*n);
+    for(let k=0;k<iters;k++){
+      const i=Math.floor(rnd()*n),cand=nb[i];if(!cand.length)continue;
+      const j=cand[Math.floor(rnd()*cand.length)],a=pts[i],b=pts[j],dx=b.x-a.x,dy=b.y-a.y,Ld=Math.hypot(dx,dy);
+      if(Ld<0.05)continue;
+      const ux=dx/Ld,uy=dy/Ld,inl=[];
+      for(let m=0;m<n;m++){const q=pts[m];if(Math.abs((q.x-a.x)*uy-(q.y-a.y)*ux)<=o.dMax)inl.push({m,t:(q.x-a.x)*ux+(q.y-a.y)*uy});}
+      if(inl.length<o.nMin||(best&&inl.length<=best.score))continue;
+      inl.sort((p,q)=>p.t-q.t);
+      let bs=0,bi=0,s=0;for(let r=1;r<=inl.length;r++){if(r===inl.length||inl[r].t-inl[r-1].t>o.gapLine){if(r-s>bs){bs=r-s;bi=s;}s=r;}}
+      const run=inl.slice(bi,bi+bs);
+      if(bs>=o.nMin&&run[bs-1].t-run[0].t>=o.lMin&&(bs-1)/(run[bs-1].t-run[0].t)>=o.minDens&&(!best||bs>best.score))best={score:bs,idx:run.map(z=>z.m)};
+    }
+    if(!best)break;
+    let fit=fitLine(best.idx.map(m=>pts[m]));
+    // ré-ajustement : on reprend les points proches de la droite ajustée, dans le même tronçon
+    const d=dir(fit),Lf=norm(d),u=[d[0]/Lf,d[1]/Lf],inl=[];
+    for(let m=0;m<n;m++){const q=pts[m],t=(q.x-fit.a[0])*u[0]+(q.y-fit.a[1])*u[1],r=Math.abs((q.x-fit.a[0])*u[1]-(q.y-fit.a[1])*u[0]);if(r<=o.dMax&&t>=-o.gapLine&&t<=Lf+o.gapLine)inl.push({m,t});}
+    inl.sort((p,q)=>p.t-q.t);let cur=[];const runs=[];for(let r=0;r<inl.length;r++){if(r&&inl[r].t-inl[r-1].t>o.gapLine){runs.push(cur);cur=[];}cur.push(inl[r]);}if(cur.length)runs.push(cur);
+    runs.sort((p,q)=>q.length-p.length);const run=runs[0]||[];
+    const used=new Set(best.idx);for(const z of run)used.add(z.m);
+    const fit2=run.length>=o.nMin?fitLine(run.map(z=>pts[z.m])):fit;
+    if(len(fit2)>=o.lMin&&(fit2.n-1)/len(fit2)>=o.minDens)out.push(fit2);
+    pts=pts.filter((_,m)=>!used.has(m));
+  }
+  return out;
+}
+/* ---- contour fermé de la salle : fermeture morphologique du nuage, tracé du bord, simplification, calage sur les murs ---- */
+function roomContour(P,o){
+  o=Object.assign({cell:0.1,close:1.5,simp:0.15,snapDeg:12},o);if(o.minEdge===undefined)o.minEdge=0.6*o.close;
+  if(P.length<10) return null;
+  const cs=o.cell,R=Math.max(1,Math.round(o.close/2/cs));
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of P){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);}
+  const pad=R+2;x0-=pad*cs;y0-=pad*cs;const W=Math.ceil((x1-x0)/cs)+pad+1,H=Math.ceil((y1-y0)/cs)+pad+1;
+  const offs=[];for(let dy=-R;dy<=R;dy++)for(let dx=-R;dx<=R;dx++)if(dx*dx+dy*dy<=R*R)offs.push([dx,dy]);
+  const g=new Uint8Array(W*H);for(const p of P)g[Math.floor((p.y-y0)/cs)*W+Math.floor((p.x-x0)/cs)]=1;
+  const dil=new Uint8Array(W*H);
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++)if(g[j*W+i])for(const [dx,dy] of offs){const a=i+dx,b=j+dy;if(a>=0&&a<W&&b>=0&&b<H)dil[b*W+a]=1;}
+  // plus grande composante connexe
+  const lab=new Int32Array(W*H);let bestL=0,bestN=0,nl=0;
+  for(let s=0;s<W*H;s++){if(!dil[s]||lab[s])continue;nl++;let n=0;const st=[s];lab[s]=nl;
+    while(st.length){const c=st.pop();n++;const i=c%W,j=(c-i)/W;for(const [a,b] of[[1,0],[-1,0],[0,1],[0,-1]]){const ii=i+a,jj=j+b;if(ii<0||ii>=W||jj<0||jj>=H)continue;const k=jj*W+ii;if(dil[k]&&!lab[k]){lab[k]=nl;st.push(k);}}}
+    if(n>bestN){bestN=n;bestL=nl;}}
+  const mask=new Uint8Array(W*H);for(let s=0;s<W*H;s++)mask[s]=lab[s]===bestL?1:0;
+  // remplissage des trous : tout ce qui n'est pas relié au bord est intérieur
+  const out=new Uint8Array(W*H),st=[];for(let i=0;i<W;i++){st.push(i,(H-1)*W+i);}for(let j=0;j<H;j++){st.push(j*W,j*W+W-1);}
+  for(const s of st)if(!mask[s])out[s]=1;
+  while(st.length){const c=st.pop();if(mask[c]&&!out[c])continue;const i=c%W,j=(c-i)/W;for(const [a,b] of[[1,0],[-1,0],[0,1],[0,-1]]){const ii=i+a,jj=j+b;if(ii<0||ii>=W||jj<0||jj>=H)continue;const k=jj*W+ii;if(!mask[k]&&!out[k]){out[k]=1;st.push(k);}}}
+  const fill=new Uint8Array(W*H);for(let s=0;s<W*H;s++)fill[s]=out[s]?0:1;
+  // érosion du même rayon : on retrouve la silhouette du nuage
+  const er=new Uint8Array(W*H);
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){if(!fill[j*W+i])continue;let ok=true;for(const [dx,dy] of offs){const a=i+dx,b=j+dy;if(a<0||a>=W||b<0||b>=H||!fill[b*W+a]){ok=false;break;}}er[j*W+i]=ok?1:0;}
+  // arêtes de bord orientées (intérieur à gauche), puis chaînage en boucles
+  const E=new Map(),key=(i,j)=>i+","+j,add=(a,b,c,d)=>{const k=key(a,b);if(!E.has(k))E.set(k,[]);E.get(k).push([c,d]);};
+  const F=(i,j)=>i>=0&&i<W&&j>=0&&j<H&&er[j*W+i];
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){if(!er[j*W+i])continue;
+    if(!F(i,j-1))add(i,j,i+1,j);if(!F(i+1,j))add(i+1,j,i+1,j+1);if(!F(i,j+1))add(i+1,j+1,i,j+1);if(!F(i-1,j))add(i,j+1,i,j);}
+  let bestLoop=null,bestA=0;
+  for(const [k0,lst0] of E){while(lst0.length){
+    const [si,sj]=k0.split(",").map(Number);let [ci,cj]=[si,sj];const loop=[[si,sj]];let guard=0;
+    while(guard++<1e6){const l=E.get(key(ci,cj));if(!l||!l.length)break;const nx=l.pop();ci=nx[0];cj=nx[1];if(ci===si&&cj===sj)break;loop.push([ci,cj]);}
+    let A=0;for(let q=0;q<loop.length;q++){const a=loop[q],b=loop[(q+1)%loop.length];A+=a[0]*b[1]-b[0]*a[1];}
+    if(A>bestA){bestA=A;bestLoop=loop;}}}
+  if(!bestLoop||bestLoop.length<4) return null;
+  let V=bestLoop.map(([i,j])=>[x0+i*cs,y0+j*cs]);
+  V=V.filter((v,q)=>{const a=V[(q+V.length-1)%V.length],b=V[(q+1)%V.length];return Math.abs(cross(sub(v,a),sub(b,v)))>1e-9;});
+  // simplification de Douglas-Peucker sur boucle fermée
+  const dseg=(p,a,b)=>{const d=sub(b,a),L=norm(d);return L<1e-12?norm(sub(p,a)):Math.abs(cross(d,sub(p,a)))/L;};
+  const rdp=(arr,i,j,keep)=>{let m=-1,bi=-1;for(let q=i+1;q<j;q++){const d=dseg(arr[q],arr[i],arr[j]);if(d>m){m=d;bi=q;}}if(m>o.simp){keep.add(bi);rdp(arr,i,bi,keep);rdp(arr,bi,j,keep);}};
+  let i0=0;for(let q=1;q<V.length;q++)if(V[q][0]<V[i0][0]||(V[q][0]===V[i0][0]&&V[q][1]<V[i0][1]))i0=q;
+  V=V.slice(i0).concat(V.slice(0,i0));let i1=0,md=-1;for(let q=0;q<V.length;q++){const d=norm(sub(V[q],V[0]));if(d>md){md=d;i1=q;}}
+  const keep=new Set([0,i1]);rdp(V,0,i1,keep);const W2=V.concat([V[0]]);rdp(W2,i1,V.length,keep);
+  const S=[...keep].sort((a,b)=>a-b).map(q=>V[q]);
+  if(S.length<3) return null;
+  // points de soutien de chaque côté, puis direction réajustée sur ces points (le bord de la grille est trop grossier)
+  const sup=S.map((v,q)=>{const w=S[(q+1)%S.length],d=sub(w,v),L=norm(d),ue=[d[0]/(L||1),d[1]/(L||1)],pts=[];
+    for(const q of P){const p=[q.x,q.y],r=sub(p,v),tt=dot(r,ue),l=Math.abs(cross(ue,r));if(tt>=-0.25&&tt<=L+0.25&&l<=0.25)pts.push(p);}
+    let th=Math.atan2(d[1],d[0]);
+    if(pts.length>=6){const f=fitLine(pts.map(p=>({x:p[0],y:p[1]})));const fd=sub(f.b,f.a);if(norm(fd)>0.3){let a=Math.atan2(fd[1],fd[0]);if(Math.cos(a-th)<0)a+=Math.PI;th=a;}}
+    return {a:v,b:w,L,th,pts};});
+  let sx=0,sy=0,tot=0;
+  for(const e of sup){sx+=e.L*Math.cos(4*e.th);sy+=e.L*Math.sin(4*e.th);tot+=e.L;}
+  const th0=0.25*Math.atan2(sy,sx),tolr=o.snapDeg*Math.PI/180;
+  const angd=(a,b)=>{let d=Math.abs(a-b)%Math.PI;return Math.min(d,Math.PI-d);};
+  let ax=0;for(const e of sup){const d=Math.min(angd(e.th,th0),angd(e.th,th0+Math.PI/2));if(d<=tolr)ax+=e.L;}
+  const useAxes=ax>=0.6*tot;
+  const lines=sup.map(e=>{
+    let th=e.th,snapped=false;if(useAxes){const d0=angd(th,th0),d1=angd(th,th0+Math.PI/2);if(Math.min(d0,d1)<=tolr){th=d0<=d1?th0:th0+Math.PI/2;snapped=true;}}
+    const n=[-Math.sin(th),Math.cos(th)],u=[Math.cos(th),Math.sin(th)],lat=e.pts.map(p=>dot(p,n));
+    lat.sort((a,b)=>a-b);let c=dot(mid({a:e.a,b:e.b}),n);if(lat.length>=3)c=lat[Math.floor(lat.length/2)];
+    return {n,u,c,L:e.L,th,snapped};});
+  // fusion des côtés consécutifs parallèles et superposés
+  let ch=true;while(ch&&lines.length>3){ch=false;
+    for(let q=0;q<lines.length;q++){const a=lines[q],b=lines[(q+1)%lines.length];
+      const s=dot(a.n,b.n);if(Math.abs(s)>0.9995&&Math.abs(a.c-s*b.c)<=0.3){const w=a.L+b.L;a.c=(a.c*a.L+s*b.c*b.L)/w;a.L=w;lines.splice((q+1)%lines.length,1);ch=true;break;}}
+    if(!ch){ // côté trop court (encoche, coin arrondi par la fermeture) : on le supprime, ses voisins se rejoignent
+      let m=-1;for(let q=0;q<lines.length;q++)if(lines[q].L<o.minEdge&&(m<0||lines[q].L<lines[m].L))m=q;
+      if(m>=0){lines.splice(m,1);ch=true;}
+      else if(useAxes){ // suite de côtés en biais entre deux murs calés (coin non vu, encoche) : les murs voisins se rejoignent
+        const n=lines.length;
+        for(let q=0;q<n&&!ch;q++){const pr=lines[(q+n-1)%n];if(lines[q].snapped||!pr.snapped)continue;
+          let k=1;while(k<n&&!lines[(q+k)%n].snapped)k++;
+          const nx=lines[(q+k)%n];if(!nx.snapped||n-k<3)continue;
+          const s=dot(pr.n,nx.n);
+          if(Math.abs(s)<0.2||(Math.abs(s)>0.9995&&Math.abs(pr.c-s*nx.c)<=0.3)){const dead=new Set();for(let z=0;z<k;z++)dead.add((q+z)%n);for(let z=n-1;z>=0;z--)if(dead.has(z))lines.splice(z,1);ch=true;}}
+      }}}
+  if(lines.length<3) return null;
+  const poly=[];
+  for(let q=0;q<lines.length;q++){const a=lines[(q+lines.length-1)%lines.length],b=lines[q];
+    const det=a.n[0]*b.n[1]-a.n[1]*b.n[0];
+    if(Math.abs(det)<1e-6){poly.push(S[q%S.length]);continue;}
+    poly.push([(a.c*b.n[1]-b.c*a.n[1])/det,(a.n[0]*b.c-b.n[0]*a.c)/det]);}
+  let area=0,per=0;for(let q=0;q<poly.length;q++){const a=poly[q],b=poly[(q+1)%poly.length];area+=a[0]*b[1]-b[0]*a[1];per+=norm(sub(b,a));}
+  const segs=poly.map((v,q)=>({a:v.slice(),b:poly[(q+1)%poly.length].slice()}));
+  return {poly,segs,area:Math.abs(area)/2,perimeter:per,axes:useAxes,theta:th0*180/Math.PI};
+}
+return {EPS,mk,len,mid,dir,angle,isClose,merge,intersect,splitKeepLongest,fitLine,extractSegments,extractRansac,roomContour,linkWalls};
+})();
+const RO={tol:12,minLen:0.8,gap:1.0,off:0.12,keepObl:2.0,cover:0.5,bin:0.2,band:0.08};
+function domAngle(segs){const h=new Float64Array(90);
+  for(const s of segs){const L=GEO.len(s),a=((Math.atan2(s.b[1]-s.a[1],s.b[0]-s.a[0])*R2D)%90+90)%90;for(let d=-3;d<=3;d++)h[(Math.round(a)+d+180)%90]+=L*(1-Math.abs(d)/4);}
+  let bi=0;for(let i=1;i<90;i++)if(h[i]>h[bi])bi=i;let sw=0,sd=0;
+  for(const s of segs){const L=GEO.len(s),a=((Math.atan2(s.b[1]-s.a[1],s.b[0]-s.a[0])*R2D)%90+90)%90;let d=a-bi;if(d>45)d-=90;if(d<-45)d+=90;if(Math.abs(d)<=6){sw+=L;sd+=L*d;}}
+  let t=bi+(sw?sd/sw:0);if(t>45)t-=90;return t*D;}
+function edgeAngle(c){let b=null,bl=0;for(const s of c.segs){const L=GEO.len(s);if(L>bl){bl=L;b=s;}}if(!b)return undefined;let t=((Math.atan2(b.b[1]-b.a[1],b.b[0]-b.a[0])*R2D)%90+90)%90;if(t>45)t-=90;return t*D;}
+function cleanMap(segs,pts,ex){
+  const o=Object.assign({},RO,ex),th=o.theta!==undefined?o.theta:domAngle(segs),c=Math.cos(th),s=Math.sin(th);
+  const toUV=p=>[c*p[0]+s*p[1],-s*p[0]+c*p[1]],fromUV=(u,v)=>[c*u-s*v,s*u+c*v];
+  const all=segs.map(g=>Object.assign({},g)).concat((o.contour||[]).map(g=>({a:g.a,b:g.b,hits:5,force:true})));
+  const H=[],V=[],keep=[];
+  for(const g of all){const a=toUV(g.a),b=toUV(g.b),du=b[0]-a[0],dv=b[1]-a[1],L=Math.hypot(du,dv),ang=Math.atan2(Math.abs(dv),Math.abs(du))*R2D,w=Math.max(g.hits||1,1)*L,f=!!g.force;
+    if(ang<=o.tol)H.push({v:(a[1]+b[1])/2,u0:Math.min(a[0],b[0]),u1:Math.max(a[0],b[0]),w,f});
+    else if(ang>=90-o.tol)V.push({v:(a[0]+b[0])/2,u0:Math.min(a[1],b[1]),u1:Math.max(a[1],b[1]),w,f});
+    else if(L>=o.keepObl)keep.push({a:g.a.slice(),b:g.b.slice(),hits:g.hits||1,misses:g.misses||0});}
+  const merge=L=>{let ch=true;while(ch){ch=false;L.sort((p,q)=>p.v-q.v);
+      outer:for(let i=0;i<L.length;i++)for(let j=i+1;j<L.length;j++){const A=L[i],B=L[j];if(B.v-A.v>o.off)break;
+        if(Math.max(A.u0,B.u0)-Math.min(A.u1,B.u1)<=o.gap){const w=A.w+B.w;L[i]={v:(A.v*A.w+B.v*B.w)/w,u0:Math.min(A.u0,B.u0),u1:Math.max(A.u1,B.u1),w,f:A.f||B.f};L.splice(j,1);ch=true;break outer;}}}return L;};
+  const P=pts.map(q=>toUV([q.x,q.y]));
+  const cover=(sg,horiz)=>{const nb=Math.max(1,Math.ceil((sg.u1-sg.u0)/o.bin)),hit=new Uint8Array(nb);
+    for(const q of P){const uu=horiz?q[0]:q[1],vv=horiz?q[1]:q[0];if(Math.abs(vv-sg.v)<=o.band&&uu>=sg.u0&&uu<=sg.u1)hit[Math.min(nb-1,Math.floor((uu-sg.u0)/o.bin))]=1;}
+    let n=0;for(const h of hit)n+=h;return n/nb;};
+  const out=keep;
+  for(const [L,horiz] of [[merge(H),true],[merge(V),false]])for(const sg of L){const len=sg.u1-sg.u0;
+    if(!sg.f&&(len<o.minLen||cover(sg,horiz)<o.cover))continue;
+    const a=horiz?fromUV(sg.u0,sg.v):fromUV(sg.v,sg.u0),b=horiz?fromUV(sg.u1,sg.v):fromUV(sg.v,sg.u1);
+    out.push({a,b,hits:Math.max(1,Math.round(sg.w/len)),misses:0});}
+  return out;}
+
+const D=Math.PI/180,R2D=180/Math.PI,EPS=1e-9;
+const $=id=>document.getElementById(id);
+const num=id=>{const v=parseFloat($(id).value);return Number.isFinite(v)?v:0;};
+const chk=id=>$(id).checked;
+let SLEEPS=new Set();
+const sleep=ms=>new Promise(r=>{const t=setTimeout(()=>{SLEEPS.delete(rec);r();},Math.max(0,ms));const rec={t,r};SLEEPS.add(rec);});
+function cancelSleeps(){for(const s of SLEEPS){clearTimeout(s.t);s.r();}SLEEPS.clear();}
+const wrap=a=>{while(a>Math.PI)a-=2*Math.PI;while(a<=-Math.PI)a+=2*Math.PI;return a;};
+function rng32(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+let RND=rng32(20260);
+function gauss(){let u=0;while(!u)u=RND();const v=RND();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
+const compose=(p,d)=>({x:p.x+Math.cos(p.th)*d.x-Math.sin(p.th)*d.y,y:p.y+Math.sin(p.th)*d.x+Math.cos(p.th)*d.y,th:wrap(p.th+d.th)});
+const inv=p=>{const c=Math.cos(p.th),s=Math.sin(p.th);return{x:-(c*p.x+s*p.y),y:-(-s*p.x+c*p.y),th:wrap(-p.th)};};
+function log(m){const e=$("log"),t=new Date().toTimeString().slice(0,8);e.textContent+=t+"  "+m+"\n";e.scrollTop=e.scrollHeight;}
+
+/* ============ grille d’occupation (log-odds) + champ de vraisemblance ============ */
+const RES=0.05,NG=400,OCC=1.0,FREE=-0.25,DCAP=0.6,SIG_C=0.16,SIG_F=0.05,CU=0.12;
+const G={ox:-10,oy:-10,L:null,seen:null,dt:null,Fc:null,Ff:null,bb:null,ver:0};
+function gridReset(x0,y0){const n=NG*NG;G.ox=x0-NG*RES/2;G.oy=y0-NG*RES/2;G.L=new Float32Array(n);G.seen=new Uint8Array(n);G.dt=new Float32Array(n).fill(DCAP);
+  G.Fc=new Float32Array(n).fill(CU);G.Ff=new Float32Array(n).fill(CU);G.bb={i0:1e9,j0:1e9,i1:-1,j1:-1};G.ver++;}
+const ci=x=>Math.floor((x-G.ox)/RES),cj=y=>Math.floor((y-G.oy)/RES);
+const cx=i=>G.ox+(i+0.5)*RES,cy=j=>G.oy+(j+0.5)*RES;
+function integrate(p,P){
+  const c=Math.cos(p.th),s=Math.sin(p.th),i0=ci(p.x),j0=cj(p.y);
+  if(i0<1||j0<1||i0>=NG-1||j0>=NG-1){log("⚠ le robot sort de la zone de 20 m × 20 m prévue pour la carte");return;}
+  const L=G.L,seen=G.seen,bb=G.bb;
+  for(let k=0;k<P.n;k++){
+    const wx=p.x+c*P.x[k]-s*P.y[k],wy=p.y+s*P.x[k]+c*P.y[k];
+    const i1=ci(wx),j1=cj(wy);
+    let i=i0,j=j0;const dx=Math.abs(i1-i0),dy=-Math.abs(j1-j0),sx=i0<i1?1:-1,sy=j0<j1?1:-1;let e=dx+dy,guard=0;
+    while(guard++<2000){
+      if(i<0||j<0||i>=NG||j>=NG)break;
+      if(i===i1&&j===j1){L[j*NG+i]=P.h[k]?Math.min(5,L[j*NG+i]+1.1):Math.max(-3,L[j*NG+i]-0.35);seen[j*NG+i]=1;if(i<bb.i0)bb.i0=i;if(i>bb.i1)bb.i1=i;if(j<bb.j0)bb.j0=j;if(j>bb.j1)bb.j1=j;break;}
+      const q=j*NG+i;L[q]=Math.max(-3,L[q]-0.35);seen[q]=1;if(i<bb.i0)bb.i0=i;if(i>bb.i1)bb.i1=i;if(j<bb.j0)bb.j0=j;if(j>bb.j1)bb.j1=j;
+      const e2=2*e;if(e2>=dy){e+=dy;i+=sx;}if(e2<=dx){e+=dx;j+=sy;}
+    }
+  }
+  fillGaps();refreshField();G.ver++;
+}
+function fillGaps(){ // petits trous entre deux rayons voisins : considérés comme vus
+  const b=G.bb,i0=Math.max(1,b.i0-1),j0=Math.max(1,b.j0-1),i1=Math.min(NG-2,b.i1+1),j1=Math.min(NG-2,b.j1+1),sn=G.seen;
+  for(let pass=0;pass<2;pass++){const add=[];
+    for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const k=j*NG+i;if(sn[k])continue;
+      const n=sn[k-1]+sn[k+1]+sn[k-NG]+sn[k+NG]+sn[k-NG-1]+sn[k-NG+1]+sn[k+NG-1]+sn[k+NG+1];if(n>=5)add.push(k);}
+    for(const k of add){sn[k]=1;const i=k%NG,j=(k-i)/NG;if(i<b.i0)b.i0=i;if(i>b.i1)b.i1=i;if(j<b.j0)b.j0=j;if(j>b.j1)b.j1=j;}}
+}
+function chamfer(isObs,i0,j0,i1,j1,out){
+  const W=i1-i0+1,H=j1-j0+1,INF=1e9,d=new Float32Array(W*H);
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++)d[j*W+i]=isObs(i+i0,j+j0)?0:INF;
+  const R2=Math.SQRT2;
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){let v=d[j*W+i];
+    if(i>0)v=Math.min(v,d[j*W+i-1]+1);if(j>0){v=Math.min(v,d[(j-1)*W+i]+1);if(i>0)v=Math.min(v,d[(j-1)*W+i-1]+R2);if(i<W-1)v=Math.min(v,d[(j-1)*W+i+1]+R2);}d[j*W+i]=v;}
+  for(let j=H-1;j>=0;j--)for(let i=W-1;i>=0;i--){let v=d[j*W+i];
+    if(i<W-1)v=Math.min(v,d[j*W+i+1]+1);if(j<H-1){v=Math.min(v,d[(j+1)*W+i]+1);if(i<W-1)v=Math.min(v,d[(j+1)*W+i+1]+R2);if(i>0)v=Math.min(v,d[(j+1)*W+i-1]+R2);}d[j*W+i]=v;}
+  return {d,W,H};
+}
+function refreshField(){
+  const b=G.bb,pad=Math.ceil(DCAP/RES)+1,i0=Math.max(0,b.i0-pad),j0=Math.max(0,b.j0-pad),i1=Math.min(NG-1,b.i1+pad),j1=Math.min(NG-1,b.j1+pad);
+  const {d,W}=chamfer((i,j)=>G.L[j*NG+i]>OCC,i0,j0,i1,j1);
+  const a=1/(2*SIG_C*SIG_C),f=1/(2*SIG_F*SIG_F);
+  for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const k=j*NG+i,m=Math.min(DCAP,d[(j-j0)*W+(i-i0)]*RES);G.dt[k]=m;
+    if(G.seen[k]){G.Fc[k]=Math.exp(-m*m*a);G.Ff[k]=Math.exp(-m*m*f);}else{G.Fc[k]=CU;G.Ff[k]=CU;}}
+}
+function scoreAt(P,F,x,y,th){
+  const c=Math.cos(th),s=Math.sin(th),px=P.x,py=P.y,n=P.n,iv=1/RES;let sum=0;
+  for(let k=0;k<n;k++){
+    const fx=(x+c*px[k]-s*py[k]-G.ox)*iv-0.5,fy=(y+s*px[k]+c*py[k]-G.oy)*iv-0.5,i=Math.floor(fx),j=Math.floor(fy);
+    if(i<0||j<0||i>=NG-1||j>=NG-1)continue;
+    const tx=fx-i,ty=fy-j,q=j*NG+i;
+    sum+=(F[q]*(1-tx)+F[q+1]*tx)*(1-ty)+(F[q+NG]*(1-tx)+F[q+NG+1]*tx)*ty;
+  }
+  return sum/n;
+}
+/* recherche multi-résolution autour de la pose supposée */
+function matchPose(P,g,wt,wr,levels){
+  let c={x:g.x,y:g.y,th:g.th},rt=wt,rr=wr,best={s:-1e9};
+  const lam=0.04;
+  for(let l=0;l<levels;l++){
+    const F=l<2?G.Fc:G.Ff,st=rt/4,sr=rr/4;
+    best={s:-1e9};
+    for(let a=-4;a<=4;a++)for(let b=-4;b<=4;b++)for(let t=-4;t<=4;t++){
+      const x=c.x+a*st,y=c.y+b*st,th=c.th+t*sr;
+      const dx=x-g.x,dy=y-g.y,dth=wrap(th-g.th);
+      const s=scoreAt(P,F,x,y,th)-lam*((dx*dx+dy*dy)/(wt*wt)+(dth*dth)/(wr*wr));
+      if(s>best.s)best={s,x,y,th};
+    }
+    c={x:best.x,y:best.y,th:best.th};rt=st*1.5;rr=sr*1.5;
+  }
+  return c;
+}
+function quality(P,p){ // part des points tombant à moins de 10 cm d’un obstacle connu, parmi ceux qui tombent en zone connue
+  const c=Math.cos(p.th),s=Math.sin(p.th);let known=0,ok=0;
+  for(let k=0;k<P.n;k++){const i=ci(p.x+c*P.x[k]-s*P.y[k]),j=cj(p.y+s*P.x[k]+c*P.y[k]);
+    if(i<0||j<0||i>=NG||j>=NG)continue;const q=j*NG+i;if(!G.seen[q])continue;known++;if(G.dt[q]<=0.10)ok++;}
+  return {q:known?ok/known:0,known,frac:known/P.n};
+}
+
+/* ============ robots : simulation et ESP32 ============ */
+function rectSegs(x0,y0,x1,y1){return[[x0,y0,x1,y0],[x1,y0,x1,y1],[x1,y1,x0,y1],[x0,y1,x0,y0]];}
+const WORLDS={
+  L:{start:{x:0.4,y:0.3,th:12*D},segs:[
+    [-3,-2,4,-2],[4,-2,4,-0.45],[4,0.45,4,4],[4,4,-3,4],[-3,4,-3,-2],
+    [4,-0.45,6.5,-0.45],[6.5,-0.45,6.5,1.8],[6.5,1.8,4,1.8],[4,1.8,4,0.45],
+    ...rectSegs(1.3,-1.5,2.4,-0.7),...rectSegs(-1.6,1.4,-1.2,1.8),...rectSegs(0.5,2.6,2.6,2.9)]},
+  rect:{start:{x:-1,y:-0.5,th:30*D},segs:rectSegs(-3,-2,3,2).concat(rectSegs(0.5,0.4,1.1,1.0))},
+  scans:{start:{x:0,y:0,th:0},segs:[[-2.848, -2.328, 4.735, -2.326], [4.735, -2.326, 4.736, -4.394], [4.736, -4.394, 10.081, -4.392], [10.081, -4.392, 10.078, 5.533], [10.078, 5.533, -2.851, 5.528], [-2.851, 5.528, -2.848, -2.328], [4.608, -1.129, 5.833, -1.128], [5.891, -0.785, 8.21, -0.784], [-0.746, 0.778, 2.016, 0.779], [4.688, 1.629, 6.626, 1.63], [6.543, 2.235, 8.051, 2.236], [-0.279, 2.414, 1.979, 2.414], [6.644, 2.645, 9.016, 2.646], [-1.213, 4.497, -0.249, 4.497], [5.238, 4.964, 8.321, 4.965], [0.803, 5.015, 2.596, 5.015], [-0.824, 1.263, -0.825, 2.071], [-0.665, 0.784, -0.665, 1.838], [-0.278, 1.254, -0.278, 2.432], [1.998, 0.774, 1.997, 2.396], [2.736, 4.247, 2.736, 5.524], [4.889, 0.21, 4.889, 1.039]]},
+  map:{start:{x:0,y:0,th:0},segs:[]},
+  file:{start:{x:0,y:0,th:0},segs:[]}
+};
+function rayHit(segs,ox,oy,dx,dy,maxR){let best=maxR;
+  for(const s of segs){const ex=s[2]-s[0],ey=s[3]-s[1],den=dx*ey-dy*ex;if(Math.abs(den)<1e-12)continue;
+    const qx=s[0]-ox,qy=s[1]-oy,t=(qx*ey-qy*ex)/den,u=(qx*dy-qy*dx)/den;
+    if(t>1e-4&&u>=0&&u<=1&&t<best)best=t;}
+  return best<maxR?best:-1;}
+function segDist(px,py,s){const ex=s[2]-s[0],ey=s[3]-s[1],L2=ex*ex+ey*ey,t=L2?Math.max(0,Math.min(1,((px-s[0])*ex+(py-s[1])*ey)/L2)):0;return Math.hypot(px-s[0]-t*ex,py-s[1]-t*ey);}
+class SimRobot{
+  constructor(w){this.name="simulation";this.segs=w.segs;this.pose={...w.start};this.start={...w.start};this.vTrue={fwd:0.17,side:0.135*(window.__simSide||1),rot:68*D};this.n=0;}
+  async scan(){
+    const N=450,pts=[],p=this.pose;
+    for(let k=0;k<N;k++){const a=k*2*Math.PI/N+(RND()-0.5)*0.002,ang=p.th+a,r=rayHit(this.segs,p.x,p.y,Math.cos(ang),Math.sin(ang),11);
+      if(r<0||RND()<0.004)continue;pts.push({a,r:r+0.012*gauss(),i:200});}
+    await sleep(100/this.speed());
+    return {pose:null,pts,truth:{...p}};
+  }
+  speed(){return Math.max(1,num("simSpeed"));}
+  async move(cmd,ms){
+    const slip=num("simSlip")/100,t=ms/1000,p=this.pose,rotT=chk("halfRot")?t/2:t;
+    let bx=0,by=0,dth=0;
+    const f=1+slip*gauss();
+    if(cmd==="forward")bx=this.vTrue.fwd*t*f;else if(cmd==="backward")bx=-this.vTrue.fwd*t*f;
+    else if(cmd==="left")by=this.vTrue.side*t*f;else if(cmd==="right")by=-this.vTrue.side*t*f;
+    else if(cmd==="rotateleft")dth=this.vTrue.rot*rotT*f;else if(cmd==="rotateright")dth=-this.vTrue.rot*rotT*f;
+    if(cmd.startsWith("rot"))dth+=0; else{by+=slip*0.1*t*gauss();dth=slip*1.2*D*gauss();bx+=0;}
+    const dist=Math.hypot(bx,by),steps=Math.max(1,Math.ceil(dist/0.01));let q={...p};
+    for(let k=1;k<=steps;k++){const u=k/steps,np=compose(p,{x:bx*u,y:by*u,th:dth*u});
+      let hit=false;for(const s of this.segs)if(segDist(np.x,np.y,s)<0.12){hit=true;break;}
+      if(hit)break;q=np;}
+    this.pose=q;this.n++;
+    await sleep((ms+num("settle"))/this.speed());
+  }
+  async stop(){}
+  async setPose(){}
+}
+class HttpRobot{
+  constructor(base){this.name="ESP32";this.base=base.replace(/\/+$/,"");}
+  async get(path,bin){
+    const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),2500);
+    try{const r=await fetch(this.base+path,{signal:ctl.signal,cache:"no-store"});if(!r.ok)throw new Error("HTTP "+r.status);return bin?new Uint8Array(await r.arrayBuffer()):await r.text();}
+    finally{clearTimeout(t);}
+  }
+  decode(buf){
+    if(buf.length<8)throw new Error("en-tête incomplet");
+    const dv=new DataView(buf.buffer,buf.byteOffset,buf.byteLength),x=dv.getInt16(0,true),y=dv.getInt16(2,true),ang=dv.getUint16(4,true),n=dv.getUint16(6,true);
+    if(n<1||n>460||buf.length!==8+5*n||ang>=36000)throw new Error("scan invalide (taille "+buf.length+", n="+n+")");
+    const pts=[];for(let i=0;i<n;i++){const o=8+5*i,a=dv.getUint16(o,true),d=dv.getUint16(o+2,true),it=dv.getUint8(o+4);if(a>36000)throw new Error("angle invalide");
+      pts.push({a:a/100*D,r:d/1000,i:it});}
+    return {pose:{x:x/1000,y:y/1000,th:ang/100*D},pts};
+  }
+  async scan(){let e;for(let k=0;k<2;k++){try{return this.decode(await this.get("/scan",true));}catch(er){e=er;await sleep(150);}}throw e;}
+  async move(cmd,ms){
+    ms=Math.max(0,Math.min(2000,Math.round(ms)));
+    await this.get("/"+cmd+"?time="+ms,false);
+    await sleep(ms*(cmd.startsWith("rotate")&&chk("halfRot")?0.5:1)+num("settle"));
+  }
+  async stop(){try{await this.get("/stop",false);}catch(e){}}
+  async setPose(p){const x=Math.round(p.x*1000),y=Math.round(p.y*1000),a=(((Math.round(p.th*R2D*100))%36000)+36000)%36000;try{await this.get("/pose?x="+x+"&y="+y+"&z="+a,false);}catch(e){}}
+}
+let ROBOT=null;
+
+/* ============ état SLAM ============ */
+const SGN={fwd:1,side:1,rot:1};
+let S;
+function freshState(){SGN.fwd=SGN.side=SGN.rot=1;return{started:false,est:{x:0,y:0,th:0},odo:{x:0,y:0,th:0},traj:[],odoTraj:[],steps:0,dist:0,rejects:0,lost:0,blocked:0,
+  fit:true,done:false,freeAhead:null,lastQ:null,lastMs:null,scan:null,vec:null,target:null,path:null,fronts:[],black:[],T:null,truthTraj:[],errs:[],odoErrs:[],clear:null,cmds:[],
+  v:{fwd:null,side:null,rot:null}};}
+S=freshState();
+const run={on:false,stop:false};
+function setState(t,cls){const e=$("state");e.textContent=t;e.className="pill "+(cls||"m");}
+
+function buildP(sc){
+  const flip=chk("flip")?-1:1,off=num("angOff")*D,rmax=num("maxRange"),minI=num("minInt"),all=[],far=[];
+  for(const q of sc.pts){if(q.r<0.06||q.i<minI)continue;const a=flip*q.a+off;
+    if(q.r>rmax)far.push({a,r:rmax,x:rmax*Math.cos(a),y:rmax*Math.sin(a),h:0});else all.push({a,r:q.r,x:q.r*Math.cos(a),y:q.r*Math.sin(a),h:1});}
+  all.sort((u,v)=>u.a-v.a);
+  const sub=Math.max(1,Math.round(all.length/150)),m=[];for(let k=0;k<all.length;k+=sub)m.push(all[k]);
+  const mk=arr=>({n:arr.length,x:Float32Array.from(arr,q=>q.x),y:Float32Array.from(arr,q=>q.y),h:Uint8Array.from(arr,q=>q.h)});
+  return {all,full:mk(all.concat(far)),sub:mk(m)};
+}
+/* déplacement prédit d’après les vitesses apprises (repère du robot) */
+function velo(){return{fwd:S.v.fwd??num("vF"),side:S.v.side??num("vS"),rot:(S.v.rot??num("vR"))*D};}
+function predict(cmd,ms){
+  const v=velo(),t=ms/1000,rt=chk("halfRot")?t/2:t;
+  const f=SGN.fwd*v.fwd*t,l=SGN.side*v.side*t,r=SGN.rot*v.rot*rt;
+  switch(cmd){case"forward":return{x:f,y:0,th:0};case"backward":return{x:-f,y:0,th:0};case"left":return{x:0,y:l,th:0};
+    case"right":return{x:0,y:-l,th:0};case"rotateleft":return{x:0,y:0,th:r};case"rotateright":return{x:0,y:0,th:-r};}
+  return{x:0,y:0,th:0};
+}
+const AXES={forward:[1,0],backward:[-1,0],left:[0,1],right:[0,-1]};
+function toSlamFrame(tp){return S.T?compose(S.T,tp):null;}
+
+/* scan + localisation + mise à jour de la carte */
+async function sense(guess,cmd,ms){
+  const sc=await ROBOT.scan();S.scan=sc;const P=buildP(sc);
+  if(P.sub.n<30)throw new Error("scan trop pauvre ("+P.sub.n+" points)");
+  let acc=true,pose=guess,q=null,t0=performance.now();
+  if(!S.started){pose={...guess};
+    if(sc.truth){S.T=compose(guess,inv(sc.truth));}
+  }else if(chk("slam")){
+    const dist=Math.hypot(guess.x-S.est.x,guess.y-S.est.y),w=Math.max(0.12,Math.min(0.4,0.5*dist+0.1)),wr=Math.max(6*D,Math.min(14*D,8*D+Math.abs(guess.th-S.est.th)*1.5));
+    let m=matchPose(P.sub,guess,w,wr,4);q=quality(P.sub,m);
+    const thr=num("qThr")/100,minK=Math.max(30,0.2*P.sub.n);
+    if(!(q.q>=thr&&q.known>=minK)){
+      const m2=matchPose(P.sub,guess,0.5,20*D,4),q2=quality(P.sub,m2);
+      if(q2.q>q.q){m=m2;q=q2;}
+    }
+    acc=q.q>=thr&&q.known>=minK;
+    if(acc)pose={x:m.x,y:m.y,th:m.th};
+    else{S.rejects++;S.lost++;pose=guess;log("⚠ recalage refusé (qualité "+Math.round(q.q*100)+" %, "+q.known+" pts connus)");}
+  }
+  S.lastMs=performance.now()-t0;S.lastQ=q;
+  if(acc){S.lost=0;
+    // apprentissage des vitesses
+    if(S.started&&cmd&&chk("learn")&&chk("slam")){
+      const rel=compose(inv(S.est),pose);
+      if(AXES[cmd]){const ax=AXES[cmd],key=cmd==="forward"||cmd==="backward"?"fwd":"side",nom=velo()[key];let m=(rel.x*ax[0]+rel.y*ax[1])*SGN[key];
+        if(S.v[key]==null&&m<-0.03){SGN[key]=-1;m=-m;log("⚠ le robot va dans le sens opposé à la commande « "+cmd+" » : sens corrigé automatiquement (vérifiez le câblage des roues).");}
+        if(Math.abs(nom*ms/1000)>0.04&&m>0){const first=S.v[key]==null,v=Math.max(nom*(first?0.15:0.4),Math.min(nom*(first?5:2.5),m/(ms/1000)));S.v[key]=first?v:0.7*nom+0.3*v;if(first)log("vitesse "+(key==="fwd"?"d’avance":"latérale")+" mesurée : "+S.v[key].toFixed(3)+" m/s");}}
+      else if(cmd.startsWith("rotate")){const sgn=cmd==="rotateleft"?1:-1,rt=ms/1000*(chk("halfRot")?0.5:1),nom=velo().rot;let m=sgn*rel.th*SGN.rot;
+        if(S.v.rot==null&&m<-6*D*0.5&&Math.abs(nom*rt)>6*D){SGN.rot=-1;m=-m;log("⚠ rotation dans le sens opposé à la commande : sens corrigé automatiquement.");}
+        if(Math.abs(nom*rt)>6*D&&m>0){const first=S.v.rot==null,v=Math.max(nom*(first?0.15:0.4),Math.min(nom*(first?5:2.5),m/rt));S.v.rot=(first?v:0.7*nom+0.3*v)*R2D;}}
+    }
+    S.dist+=Math.hypot(pose.x-S.est.x,pose.y-S.est.y);
+    S.est=pose;
+    integrate(S.est,P.full);
+    S.traj.push([pose.x,pose.y,pose.th]);
+    S.started=true;
+  }else S.est=guess;
+  if(sc.truth){const tp=toSlamFrame(sc.truth);if(tp){S.truthTraj.push([tp.x,tp.y,tp.th]);S.errs.push(Math.hypot(tp.x-S.est.x,tp.y-S.est.y));S.odoErrs.push(Math.hypot(tp.x-S.odo.x,tp.y-S.odo.y));}}
+  S.clear=P;
+  return acc;
+}
+async function execMove(cmd,ms){
+  const d=predict(cmd,ms);
+  const guess=compose(S.est,d);
+  S.odo=compose(S.odo,d);S.odoTraj.push([S.odo.x,S.odo.y]);
+  if(chk("sendPose"))ROBOT.setPose(S.est);
+  await ROBOT.move(cmd,ms);
+  if(run.stop&&!run.finishStep)return false;
+  await sense(guess,cmd,ms);
+  S.steps++;S.cmds.push(cmd+" "+Math.round(ms));
+  if(chk("sendPose"))ROBOT.setPose(S.est);
+  return true;
+}
+async function firstScan(){
+  const g={x:num("x0"),y:num("y0"),th:num("th0")*D};gridReset(g.x,g.y);S=Object.assign(freshState(),{v:S.v});
+  await sense(g,null,0);S.odo={...S.est};S.odoTraj.push([S.odo.x,S.odo.y]);
+  if(chk("sendPose"))ROBOT.setPose(S.est);
+  log("Premier scan : "+S.clear.all.length+" points. La position de départ devient l’origine (0, 0, 0°).");
+}
+
+/* ============ planification : frontières ============ */
+class Heap{constructor(){this.a=[];}push(k,v){const a=this.a;a.push([k,v]);let i=a.length-1;while(i>0){const p=(i-1)>>1;if(a[p][0]<=a[i][0])break;[a[p],a[i]]=[a[i],a[p]];i=p;}}
+  pop(){const a=this.a,t=a[0],l=a.pop();if(a.length){a[0]=l;let i=0;for(;;){let m=i,c=2*i+1;if(c<a.length&&a[c][0]<a[m][0])m=c;c++;if(c<a.length&&a[c][0]<a[m][0])m=c;if(m===i)break;[a[m],a[i]]=[a[i],a[m]];i=m;}}return t;}
+  get n(){return this.a.length;}}
+function planNext(){
+  const b=G.bb,i0=Math.max(1,b.i0),j0=Math.max(1,b.j0),i1=Math.min(NG-2,b.i1),j1=Math.min(NG-2,b.j1),W=i1-i0+1,H=j1-j0+1;
+  const rI=num("rRobot")+num("margin"),sI=ci(S.est.x),sJ=cj(S.est.y),nearR=Math.ceil(0.28/RES);
+  const free=(i,j)=>{const k=j*NG+i;return G.seen[k]&&G.L[k]<FREE;};
+  const trav=(i,j)=>{if(i<i0||j<j0||i>i1||j>j1)return false;if(!free(i,j))return false;
+    if(G.dt[j*NG+i]>=rI)return true;return Math.abs(i-sI)<=nearR&&Math.abs(j-sJ)<=nearR&&G.L[j*NG+i]<0.3;};
+  const cost=new Float32Array(W*H).fill(Infinity),par=new Int32Array(W*H).fill(-1),idx=(i,j)=>(j-j0)*W+(i-i0);
+  const hp=new Heap();if(sI<i0||sJ<j0||sI>i1||sJ>j1)return null;
+  cost[idx(sI,sJ)]=0;hp.push(0,sI+sJ*NG);
+  const N8=[[1,0,1],[-1,0,1],[0,1,1],[0,-1,1],[1,1,1.414],[1,-1,1.414],[-1,1,1.414],[-1,-1,1.414]];
+  while(hp.n){const [c,k]=hp.pop(),i=k%NG,j=(k-i)/NG;if(c>cost[idx(i,j)]+1e-6)continue;
+    for(const [di,dj,w] of N8){const a=i+di,bb=j+dj;if(!trav(a,bb))continue;
+      if(di&&dj&&(!trav(i+di,j)||!trav(i,j+dj)))continue;
+      const d=G.dt[bb*NG+a],pen=d<rI+0.15?(rI+0.15-d)*3:0,nc=c+w*RES+pen*RES;
+      if(nc<cost[idx(a,bb)]){cost[idx(a,bb)]=nc;par[idx(a,bb)]=i+j*NG;hp.push(nc,a+bb*NG);}}}
+  // cellules frontières accessibles
+  const fr=new Uint8Array(W*H);
+  for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){if(!isFinite(cost[idx(i,j)]))continue;const k=j*NG+i;
+    if(!G.seen[k-1]||!G.seen[k+1]||!G.seen[k-NG]||!G.seen[k+NG])fr[idx(i,j)]=1;}
+  const lab=new Int32Array(W*H),clusters=[],minF=num("minF");
+  for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const q=idx(i,j);if(!fr[q]||lab[q])continue;
+    const st=[[i,j]],cells=[];lab[q]=clusters.length+1;
+    while(st.length){const [a,bb]=st.pop();cells.push([a,bb]);for(let di=-1;di<=1;di++)for(let dj=-1;dj<=1;dj++){const u=a+di,v=bb+dj;if(u<i0||v<j0||u>i1||v>j1)continue;const z=idx(u,v);if(fr[z]&&!lab[z]){lab[z]=clusters.length+1;st.push([u,v]);}}}
+    let bc=null,bco=Infinity,mx=0,my=0;for(const [a,bb] of cells){const co=cost[idx(a,bb)];if(co<bco){bco=co;bc=[a,bb];}mx+=cx(a);my+=cy(bb);}
+    clusters.push({n:cells.length,cell:bc,cost:bco,cx:mx/cells.length,cy:my/cells.length});}
+  S.fronts=clusters.filter(c=>c.n>=minF).map(c=>[c.cx,c.cy,c.n]);
+  const ok=clusters.filter(c=>c.n>=minF&&!S.black.some(b=>Math.hypot(b[0]-c.cx,b[1]-c.cy)<0.45));
+  if(!ok.length)return null;
+  ok.sort((a,b)=>(a.cost-0.02*Math.min(a.n,25))-(b.cost-0.02*Math.min(b.n,25)));
+  const tg=ok[0];
+  // chemin
+  const path=[];let k=idx(tg.cell[0],tg.cell[1]);
+  while(k>=0){const ii=(k%W)+i0,jj=Math.floor(k/W)+j0;path.push([cx(ii),cy(jj),ii,jj]);k=par[k];}
+  path.reverse();
+  return {target:[tg.cx,tg.cy],tcell:tg.cell,cost:tg.cost,path,size:tg.n,trav};
+}
+function pickMove(pl){
+  const e=S.est,sm=num("stepMax"),path=pl.path;
+  // point de passage le plus loin possible, en ligne droite libre
+  let wp=path[path.length-1],best=0;
+  for(let k=1;k<path.length;k++){const d=Math.hypot(path[k][0]-e.x,path[k][1]-e.y);if(d>sm&&k>1)break;
+    let ok=true;const n=Math.ceil(d/RES);for(let u=1;u<n&&ok;u++){const x=e.x+(path[k][0]-e.x)*u/n,y=e.y+(path[k][1]-e.y)*u/n;if(!pl.trav(ci(x),cj(y)))ok=false;}
+    if(ok){wp=path[k];best=d;}else break;}
+  const dx=wp[0]-e.x,dy=wp[1]-e.y,c=Math.cos(e.th),s=Math.sin(e.th),bx=c*dx+s*dy,by=-s*dx+c*dy;
+  const opts=[];
+  const cf=bx>=0?"forward":"backward",cs=by>=0?"left":"right";
+  if(Math.abs(bx)>=Math.abs(by)){opts.push([cf,Math.abs(bx)]);opts.push([cs,Math.abs(by)]);}else{opts.push([cs,Math.abs(by)]);opts.push([cf,Math.abs(bx)]);}
+  const rR=num("rRobot"),v=velo();let first=null;
+  for(const [cmd,c0] of opts){
+    if(c0<0.04&&first)continue;
+    const ph=Math.atan2(AXES[cmd][1],AXES[cmd][0]);let free=Infinity;
+    if(S.clear)for(const q of S.clear.all){const da=wrap(q.a-ph);if(Math.abs(da)>1.2)continue;const fw=q.r*Math.cos(da),lat=Math.abs(q.r*Math.sin(da));if(fw>0&&lat<rR+0.05)free=Math.min(free,fw);}
+    S.freeAhead=free;
+    const comp=Math.min(c0,sm,free-(rR+0.06));
+    if(!first)first=cmd;
+    if(comp<0.05)continue;
+    const key=cmd==="forward"||cmd==="backward"?"fwd":"side",vv=v[key];
+    let ms=Math.max(150,Math.min(2000,comp/vv*1000));
+    if(S.v[key]==null&&chk("learn"))ms=Math.min(ms,400); // vitesse pas encore mesurée : mouvement court par prudence
+    const swap={forward:"backward",backward:"forward",left:"right",right:"left"},real=(key==="fwd"?SGN.fwd:SGN.side)<0?swap[cmd]:cmd;
+    return {cmd:real,ms,wp,comp:Math.min(comp,vv*ms/1000)};
+  }
+  return {blocked:true,cmd:first,wp};
+}
+
+/* ============ boucle d’exploration ============ */
+async function ensureRobot(){
+  if(ROBOT)return;
+  if($("srcSel").value==="sim"){const k=$("simWorld").value,w=WORLDS[k];if(!w.segs.length){log("Salle simulée vide : choisissez une autre salle.");throw new Error("monde vide");}
+    ROBOT=new SimRobot({segs:w.segs,start:w.start});S.simSegs=w.segs;}
+  else ROBOT=new HttpRobot($("url").value);
+}
+function end(msg,cls){setState(msg,cls||"g");log(msg);}
+async function explore(oneStep){
+  if(run.on)return;
+  if($("srcSel").value==="http"&&!chk("safe")){setState("cochez la case de sécurité","w");log("⚠ Cochez la case de sécurité (menu Exploration) avant de lancer le vrai robot.");return;}
+  run.on=true;run.stop=false;run.finishStep=false;$("bPause").disabled=false;$("bStart").disabled=true;$("bStep").disabled=true;setState("exploration…","g");
+  try{
+    await ensureRobot();
+    if(!S.started)await firstScan();
+    draw();
+    let n=0;
+    while(!run.stop){
+      if(S.steps>=num("maxSteps")){end("Limite de pas atteinte","w");break;}
+      if(S.lost>=3){end("Localisation perdue : robot arrêté","w");break;}
+      const pl=planNext();
+      if(!pl){S.target=null;S.path=null;end("Exploration terminée : plus aucune zone inconnue accessible");S.done=true;break;}
+      S.target=pl.target;S.path=pl.path;
+      if(pl.cost<0.3){S.black.push(pl.target);log("zone à portée déjà observée, mise de côté ("+pl.target.map(v=>v.toFixed(2)).join(", ")+")");continue;}
+      const mv=pickMove(pl);
+      if(mv.blocked){S.blocked++;S.blockRun=(S.blockRun||0)+1;S.black.push(pl.target);log("obstacle trop proche dans la direction « "+mv.cmd+" » : cible abandonnée");
+        if(S.blockRun>=10){end("Dix cibles de suite bloquées par un obstacle : arrêt, vérifiez le robot","w");break;}continue;}
+      S.blockRun=0;
+      const before=S.est;
+      const okm=await execMove(mv.cmd,mv.ms);
+      if(!okm)break;
+      const mvd=Math.hypot(S.est.x-before.x,S.est.y-before.y);
+      if(mv.comp>0.08&&mvd<0.3*mv.comp&&S.started){S.blocked++;log("le robot n’avance presque pas ("+Math.round(mvd*100)+" cm au lieu de "+Math.round(mv.comp*100)+") ");
+        if(S.blocked%3===0)S.black.push(pl.target);}
+      draw();updateStats();
+      if(oneStep&&++n>=1)break;
+      await sleep(0);
+    }
+    if(run.stop)setState("en pause","w");
+  }catch(e){log("Erreur : "+e.message);setState("erreur","w");try{await ROBOT.stop();}catch(x){}}
+  run.on=false;$("bPause").disabled=true;$("bStart").disabled=false;$("bStep").disabled=false;
+  if(!S.done&&$("state").textContent.startsWith("exploration"))setState("prêt, "+S.steps+" pas effectués");
+  finish();
+}
+function finish(){
+  draw();updateStats();
+  if(S.started&&S.done){extractVector();draw();updateEval();}
+}
+async function stopNow(){run.stop=true;cancelSleeps();if(ROBOT)try{await ROBOT.stop();}catch(e){}if(!run.on)setState("arrêté","w");}
+$("bStop").onclick=()=>{stopNow();log("STOP demandé");};
+$("bPause").onclick=()=>{run.stop=true;run.finishStep=true;setState("pause après ce pas","w");};
+$("bStart").onclick=()=>explore(false);
+$("bStep").onclick=()=>explore(true);
+$("bReset").onclick=()=>{if(run.on)return;ROBOT=null;S=freshState();G.L=null;gridReset(0,0);$("log").textContent="";setState("prêt");S.fit=true;draw();updateStats();updateEval();};
+$("srcSel").onchange=()=>{if(run.on)return;ROBOT=null;const v=$("srcSel").value;$("src_sim").classList.toggle("on",v==="sim");$("src_http").classList.toggle("on",v==="http");};
+$("simWorld").onchange=()=>{if(!run.on){ROBOT=null;S=freshState();gridReset(0,0);draw();updateStats();}};
+window.addEventListener("keydown",e=>{
+  if(e.target&&/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&e.target.type!=="checkbox")return;
+  if(e.code==="Space"){e.preventDefault();stopNow();log("STOP (espace)");return;}
+  const map={i:"forward",k:"backward",j:"left",l:"right",u:"rotateleft",o:"rotateright"},c=map[e.key.toLowerCase()];
+  if(c&&!run.on)manual(c);
+});
+async function manual(cmd){
+  if(run.on)return;run.on=true;run.stop=false;
+  try{await ensureRobot();if($("srcSel").value==="http"&&!chk("safe")){log("⚠ Cochez la case de sécurité.");run.on=false;return;}
+    if(!S.started)await firstScan();await execMove(cmd,num("manMs"));}catch(e){log("Erreur : "+e.message);}
+  run.on=false;draw();updateStats();
+}
+$("bConn").onclick=async()=>{
+  const info=$("connInfo");info.textContent="…";
+  try{const r=new HttpRobot($("url").value),sc=await r.scan();info.textContent="OK : "+sc.pts.length+" points, pose du robot ("+sc.pose.x.toFixed(2)+", "+sc.pose.y.toFixed(2)+", "+(sc.pose.th*R2D).toFixed(0)+"°)";}
+  catch(e){info.textContent="Échec : "+e.message+" (Wi-Fi du robot ? page ouverte depuis un fichier ?)";}
+};
+
+/* ============ extraction vectorielle et évaluation ============ */
+function occPoints(){const out=[],b=G.bb;if(!G.L||b.i1<0)return out;for(let j=b.j0;j<=b.j1;j++)for(let i=b.i0;i<=b.i1;i++)if(G.L[j*NG+i]>OCC)out.push({x:cx(i),y:cy(j)});return out;}
+function extractVector(){
+  const P=occPoints();if(P.length<15){S.vec=[];return;}
+  const t0=performance.now();let pts=P;if(pts.length>2500)pts=pts.filter((_,k)=>k%2===0);
+  let segs=GEO.extractRansac(pts,{dMax:0.06,nMin:5,lMin:0.35,gapLine:0.6,maxLines:60}).map(s=>({a:s.a,b:s.b,hits:s.n,misses:0}));
+  segs=GEO.linkWalls(segs,{ang:6,dist:0.15,link:2,snap:0.6,minAngle:60},EPS).segs.filter(s=>GEO.len(s)>=0.3).map(s=>({a:s.a,b:s.b,hits:s.hits||1,misses:0}));
+  if(chk("rectify"))segs=cleanMap(segs,pts,{});
+  S.vec=segs;log("Carte vectorielle : "+segs.length+" segments, "+Math.round(performance.now()-t0)+" ms.");
+}
+$("bVec").onclick=()=>{extractVector();draw();};
+function updateEval(){
+  const sim=ROBOT&&ROBOT.segs&&S.T;
+  if(!sim||!S.errs.length){["ke1","ke2","ke3","ke4"].forEach(k=>$(k).textContent="–");return;}
+  const m=a=>a.reduce((x,y)=>x+y,0)/a.length,mx=a=>Math.max(...a);
+  $("ke1").textContent=(m(S.errs)*100).toFixed(1)+" / "+(mx(S.errs)*100).toFixed(1)+" cm";
+  $("ke2").textContent=(m(S.odoErrs)*100).toFixed(1)+" / "+(mx(S.odoErrs)*100).toFixed(1)+" cm";
+  // carte vs vérité : on place la vérité dans le repère SLAM
+  const T=S.T,b=G.bb;if(b.i1<0)return;
+  const ts=ROBOT.segs.map(s=>{const p=compose(T,{x:s[0],y:s[1],th:0}),q=compose(T,{x:s[2],y:s[3],th:0});return[p.x,p.y,q.x,q.y];});
+  const tm=new Uint8Array(NG*NG);let nT=0;
+  for(const s of ts){const L=Math.hypot(s[2]-s[0],s[3]-s[1]),n=Math.ceil(L/0.02);for(let k=0;k<=n;k++){const x=s[0]+(s[2]-s[0])*k/n,y=s[1]+(s[3]-s[1])*k/n,i=ci(x),j=cj(y);if(i>=0&&j>=0&&i<NG&&j<NG)tm[j*NG+i]=1;}}
+  const pad=6,i0=Math.max(0,b.i0-pad),j0=Math.max(0,b.j0-pad),i1=Math.min(NG-1,b.i1+pad),j1=Math.min(NG-1,b.j1+pad);
+  const {d:dTrue,W}=chamfer((i,j)=>tm[j*NG+i]===1,i0,j0,i1,j1),{d:dOcc}=chamfer((i,j)=>G.L[j*NG+i]>OCC,i0,j0,i1,j1);
+  let tot=0,found=0,occN=0,good=0;
+  for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const q=(j-j0)*W+(i-i0);
+    if(tm[j*NG+i]){const k=j*NG+i;/* mur vu ? */tot++;if(dOcc[q]*RES<=0.10)found++;}
+    if(G.L[j*NG+i]>OCC){occN++;if(dTrue[q]*RES<=0.10)good++;}}
+  $("ke3").textContent=tot?Math.round(100*found/tot)+" %":"–";$("ke4").textContent=occN?Math.round(100*good/occN)+" %":"–";
+}
+function updateStats(){
+  const e=S.est;$("kx").textContent=e.x.toFixed(3)+" m";$("ky").textContent=e.y.toFixed(3)+" m";$("kt").textContent=(e.th*R2D).toFixed(1)+"°";
+  $("kq").textContent=S.lastQ?Math.round(S.lastQ.q*100)+" %":"–";$("kms").textContent=S.lastMs!=null?S.lastMs.toFixed(0)+" ms":"–";
+  $("ks").textContent=S.steps;$("kd").textContent=S.dist.toFixed(2)+" m";$("kr").textContent=S.rejects;
+  let area=0;if(G.seen){const b=G.bb;for(let j=Math.max(0,b.j0);j<=b.j1;j++)for(let i=b.i0;i<=b.i1;i++)if(G.seen[j*NG+i])area++;}
+  $("ka").textContent=(area*RES*RES).toFixed(1)+" m²";$("kf").textContent=S.fronts?S.fronts.length+" zone"+(S.fronts.length>1?"s":""):"–";
+  const v=velo();$("kvf").textContent=v.fwd.toFixed(3)+" m/s"+(S.v.fwd?"":" (départ)");$("kvs").textContent=v.side.toFixed(3)+" m/s"+(S.v.side?"":" (départ)");$("kvr").textContent=(v.rot*R2D).toFixed(0)+" °/s"+(S.v.rot?"":" (départ)");
+  $("kcl").textContent=S.freeAhead!=null&&isFinite(S.freeAhead)?S.freeAhead.toFixed(2)+" m":"–";
+  $("evalCard").hidden=$("srcSel").value!=="sim";
+  if(ROBOT&&ROBOT.segs&&S.errs.length)updateEval();
+}
+
+/* ============ dessin ============ */
+const cv=$("cv"),ctx=cv.getContext("2d");let V={sc:60,ox:500,oy:320},imgC=null,imgVer=-1,imgBox=null;
+S.fit=true;
+const wx=x=>V.ox+x*V.sc,wy=y=>V.oy-y*V.sc;
+function fitView(){
+  const b=G.bb;let x0=-1,x1=1,y0=-1,y1=1;
+  if(G.seen&&b.i1>=0){x0=G.ox+b.i0*RES;x1=G.ox+(b.i1+1)*RES;y0=G.oy+b.j0*RES;y1=G.oy+(b.j1+1)*RES;}
+  x0=Math.min(x0,S.est.x-0.5);x1=Math.max(x1,S.est.x+0.5);y0=Math.min(y0,S.est.y-0.5);y1=Math.max(y1,S.est.y+0.5);
+  const w=cv.width,h=cv.height,m=40;V.sc=Math.min((w-2*m)/(x1-x0),(h-2*m)/(y1-y0));V.ox=w/2-(x0+x1)/2*V.sc;V.oy=h/2+(y0+y1)/2*V.sc;
+}
+function mapImage(){
+  const b=G.bb;if(!G.seen||b.i1<0)return null;
+  if(imgVer===G.ver&&imgC)return imgBox;
+  const W=b.i1-b.i0+1,H=b.j1-b.j0+1;if(!imgC)imgC=document.createElement("canvas");imgC.width=W;imgC.height=H;
+  const c=imgC.getContext("2d"),id=c.createImageData(W,H),dark=true;
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){const k=(j+b.j0)*NG+i+b.i0,o=(j*W+i)*4;
+    if(!G.seen[k]){id.data[o+3]=0;continue;}
+    if(G.L[k]>OCC){id.data[o]=240;id.data[o+1]=246;id.data[o+2]=255;id.data[o+3]=255;}
+    else if(G.L[k]<FREE){const f=Math.min(1,-G.L[k]/2);id.data[o]=26+20*f;id.data[o+1]=48+30*f;id.data[o+2]=78+36*f;id.data[o+3]=255;}
+    else{id.data[o]=60;id.data[o+1]=70;id.data[o+2]=84;id.data[o+3]=255;}}
+  c.putImageData(id,0,0);imgVer=G.ver;imgBox={x:G.ox+b.i0*RES,y:G.oy+b.j0*RES,W,H};return imgBox;
+}
+function arrow(p,col,r){ctx.save();ctx.translate(wx(p.x),wy(p.y));ctx.rotate(-p.th);ctx.fillStyle=col;ctx.strokeStyle="#fff";ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.moveTo(r,0);ctx.lineTo(-r*0.7,r*0.6);ctx.lineTo(-r*0.7,-r*0.6);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();}
+function draw(){
+  const w=cv.clientWidth||1000;if(cv.width!==Math.round(w*2)){cv.width=Math.round(w*2);cv.height=Math.round(w*2*0.64);}
+  ctx.fillStyle="#0b1220";ctx.fillRect(0,0,cv.width,cv.height);
+  if(S.fit)fitView();
+  // quadrillage 1 m
+  ctx.strokeStyle="#1c2740";ctx.lineWidth=1;ctx.fillStyle="#8ea0ba";ctx.font="18px sans-serif";
+  const x0=Math.floor((-V.ox)/V.sc)-1,x1=Math.ceil((cv.width-V.ox)/V.sc)+1,y1=Math.ceil(V.oy/V.sc)+1,y0=Math.floor((V.oy-cv.height)/V.sc)-1;
+  ctx.beginPath();for(let x=x0;x<=x1;x++){ctx.moveTo(wx(x),0);ctx.lineTo(wx(x),cv.height);}for(let y=y0;y<=y1;y++){ctx.moveTo(0,wy(y));ctx.lineTo(cv.width,wy(y));}ctx.stroke();
+  for(let x=x0;x<=x1;x+=1)if(x%2===0)ctx.fillText(x+" m",wx(x)+3,cv.height-6);
+  ctx.save();
+  if(chk("lTruth")&&ROBOT&&ROBOT.segs&&S.T){ctx.strokeStyle="rgba(80,220,140,.8)";ctx.setLineDash([8,6]);ctx.lineWidth=2;ctx.beginPath();
+    for(const s of ROBOT.segs){const p=compose(S.T,{x:s[0],y:s[1],th:0}),q=compose(S.T,{x:s[2],y:s[3],th:0});ctx.moveTo(wx(p.x),wy(p.y));ctx.lineTo(wx(q.x),wy(q.y));}ctx.stroke();ctx.setLineDash([]);}
+  ctx.restore();
+  if(chk("lGrid")){const m=mapImage();if(m){ctx.save();ctx.imageSmoothingEnabled=false;ctx.translate(wx(m.x),wy(m.y));ctx.scale(V.sc*RES,-V.sc*RES);ctx.drawImage(imgC,0,0);ctx.restore();}}
+  if(chk("lVec")&&S.vec){ctx.strokeStyle="#ffd23f";ctx.lineWidth=4;ctx.lineCap="round";ctx.beginPath();for(const s of S.vec){ctx.moveTo(wx(s.a[0]),wy(s.a[1]));ctx.lineTo(wx(s.b[0]),wy(s.b[1]));}ctx.stroke();}
+  if(chk("lOdo")&&S.odoTraj.length>1){ctx.strokeStyle="#ff6b6b";ctx.lineWidth=2;ctx.beginPath();S.odoTraj.forEach((p,k)=>k?ctx.lineTo(wx(p[0]),wy(p[1])):ctx.moveTo(wx(p[0]),wy(p[1])));ctx.stroke();}
+  if(chk("lTraj")&&S.traj.length>1){ctx.strokeStyle="#3cc8f5";ctx.lineWidth=2.5;ctx.beginPath();S.traj.forEach((p,k)=>k?ctx.lineTo(wx(p[0]),wy(p[1])):ctx.moveTo(wx(p[0]),wy(p[1])));ctx.stroke();}
+  if(chk("lFront")){
+    if(S.path&&S.path.length>1){ctx.strokeStyle="#4cd08a";ctx.lineWidth=2;ctx.setLineDash([6,5]);ctx.beginPath();S.path.forEach((p,k)=>k?ctx.lineTo(wx(p[0]),wy(p[1])):ctx.moveTo(wx(p[0]),wy(p[1])));ctx.stroke();ctx.setLineDash([]);}
+    ctx.fillStyle="#ff9d3c";for(const f of S.fronts||[]){ctx.beginPath();ctx.arc(wx(f[0]),wy(f[1]),5,0,7);ctx.fill();}
+    if(S.target){ctx.strokeStyle="#ff9d3c";ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(wx(S.target[0]),wy(S.target[1]),11,0,7);ctx.stroke();}}
+  if(chk("lScan")&&S.clear&&S.started){const e=S.est,c=Math.cos(e.th),s=Math.sin(e.th);ctx.fillStyle="#f06cd0";for(const q of S.clear.all){ctx.fillRect(wx(e.x+c*q.x-s*q.y)-1.5,wy(e.y+s*q.x+c*q.y)-1.5,3,3);}}
+  if(chk("lTruth")&&S.truthTraj.length){const t=S.truthTraj[S.truthTraj.length-1];ctx.strokeStyle="#50dc8c";ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(wx(t[0]),wy(t[1]),V.sc*0.14,0,7);ctx.stroke();}
+  if(S.started)arrow(S.est,"#3cc8f5",Math.max(10,V.sc*0.16));
+}
+cv.addEventListener("wheel",e=>{e.preventDefault();S.fit=false;const r=cv.getBoundingClientRect(),k=cv.width/r.width,mx=(e.clientX-r.left)*k,my=(e.clientY-r.top)*k,f=e.deltaY<0?1.15:1/1.15;
+  V.ox=mx-(mx-V.ox)*f;V.oy=my-(my-V.oy)*f;V.sc*=f;draw();},{passive:false});
+let drag=null;cv.addEventListener("pointerdown",e=>{drag={x:e.clientX,y:e.clientY,ox:V.ox,oy:V.oy};cv.setPointerCapture(e.pointerId);});
+cv.addEventListener("pointermove",e=>{if(!drag)return;S.fit=false;const r=cv.getBoundingClientRect(),k=cv.width/r.width;V.ox=drag.ox+(e.clientX-drag.x)*k;V.oy=drag.oy+(e.clientY-drag.y)*k;draw();});
+cv.addEventListener("pointerup",()=>drag=null);
+$("bFit").onclick=()=>{S.fit=true;draw();};
+document.querySelectorAll("#layers input").forEach(i=>i.onchange=draw);
+window.addEventListener("resize",draw);
+
+/* ============ cartes simulées et exports ============ */
+function parseSegs(txt){
+  const out=[];txt=txt.trim();
+  try{if(txt[0]==="{"||txt[0]==="["){const j=JSON.parse(txt),a=Array.isArray(j)?j:j.segments;for(const s of a){if(Array.isArray(s))out.push(s.slice(0,4).map(Number));else out.push([+s.x1,+s.y1,+s.x2,+s.y2]);}return out.filter(s=>s.every(Number.isFinite));}}catch(e){}
+  for(const l of txt.split(/\r?\n/)){const t=l.trim();if(!t||t[0]==="#"||t.startsWith("//"))continue;const m=t.match(/-?\d+(\.\d+)?(e-?\d+)?/gi);if(m&&m.length>=4)out.push(m.slice(0,4).map(Number));}
+  return out;
+}
+$("worldFile").onchange=async e=>{const f=e.target.files[0];if(!f)return;const s=parseSegs(await f.text());
+  if(s.length<3){log("Fichier non reconnu comme carte vectorielle.");return;}WORLDS.file.segs=s;$("simWorld").value="file";ROBOT=null;log("Salle simulée : "+s.length+" segments chargés.");};
+const DEFMAP={
+ "unite": "m",
+ "segments": [
+  {
+   "x1": -2.75,
+   "y1": -1.406,
+   "x2": -2.812,
+   "y2": 3.587,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -2.762,
+   "y1": -2.319,
+   "x2": 4.689,
+   "y2": -2.366,
+   "hits": 3,
+   "misses": 0,
+   "confiance": 0.75
+  },
+  {
+   "x1": -0.686,
+   "y1": 0.762,
+   "x2": 1.855,
+   "y2": 0.746,
+   "hits": 2,
+   "misses": 0,
+   "confiance": 0.67
+  },
+  {
+   "x1": 10.13,
+   "y1": -4.445,
+   "x2": 10.04,
+   "y2": 4.517,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 1.063,
+   "y1": -0.967,
+   "x2": 1.494,
+   "y2": -2.346,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 4.88,
+   "y1": 0.367,
+   "x2": 4.906,
+   "y2": 1.096,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 4.299,
+   "y1": 1.671,
+   "x2": 4.549,
+   "y2": 0.957,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -0.334,
+   "y1": 0.099,
+   "x2": -0.128,
+   "y2": 0.391,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -1.979,
+   "y1": -1.349,
+   "x2": -1.913,
+   "y2": -2.324,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -0.148,
+   "y1": -1.409,
+   "x2": 0.428,
+   "y2": -1.401,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -0.833,
+   "y1": -1.011,
+   "x2": -0.284,
+   "y2": -0.986,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -0.334,
+   "y1": 0.099,
+   "x2": -0.007,
+   "y2": 0.197,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -0.215,
+   "y1": 0.449,
+   "x2": 2.101,
+   "y2": 0.546,
+   "hits": 2,
+   "misses": 0,
+   "confiance": 0.67
+  },
+  {
+   "x1": 0.667,
+   "y1": 5.433,
+   "x2": 5.007,
+   "y2": 5.44,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 4.23,
+   "y1": 1.395,
+   "x2": 4.885,
+   "y2": 0.507,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 2.101,
+   "y1": 0.546,
+   "x2": 2.109,
+   "y2": 2.497,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 4.417,
+   "y1": 1.335,
+   "x2": 4.816,
+   "y2": 1.061,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 2.628,
+   "y1": -6.203,
+   "x2": 3.556,
+   "y2": -6.272,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 5.737,
+   "y1": -4.508,
+   "x2": 10.13,
+   "y2": -4.445,
+   "hits": 2,
+   "misses": 0,
+   "confiance": 0.67
+  },
+  {
+   "x1": 1.657,
+   "y1": -0.93,
+   "x2": 2.222,
+   "y2": -1.444,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 4.88,
+   "y1": 0.367,
+   "x2": 5.525,
+   "y2": 0.231,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 5.891,
+   "y1": -1.206,
+   "x2": 5.956,
+   "y2": -0.823,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 3.066,
+   "y1": -0.107,
+   "x2": 3.475,
+   "y2": 0.177,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 5.529,
+   "y1": 5.424,
+   "x2": 5.853,
+   "y2": 5.413,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 4.584,
+   "y1": -1.293,
+   "x2": 4.905,
+   "y2": -4.577,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 0.395,
+   "y1": 5.15,
+   "x2": 1.771,
+   "y2": 5.269,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 5.956,
+   "y1": -0.823,
+   "x2": 6.85,
+   "y2": -0.773,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 4.712,
+   "y1": -2.604,
+   "x2": 6.063,
+   "y2": -2.52,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 4.584,
+   "y1": -1.293,
+   "x2": 5.891,
+   "y2": -1.206,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 7.396,
+   "y1": -0.882,
+   "x2": 7.603,
+   "y2": -1.464,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 5.525,
+   "y1": 0.231,
+   "x2": 5.773,
+   "y2": 0.839,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 1.811,
+   "y1": 1.199,
+   "x2": 1.855,
+   "y2": 0.746,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 7.396,
+   "y1": -0.882,
+   "x2": 8.001,
+   "y2": -0.91,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 8.574,
+   "y1": -1.185,
+   "x2": 10.097,
+   "y2": -1.149,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 9.323,
+   "y1": 1.489,
+   "x2": 10.009,
+   "y2": 1.086,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 8.574,
+   "y1": -0.093,
+   "x2": 9.298,
+   "y2": 0.171,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 7.603,
+   "y1": -1.464,
+   "x2": 8.2,
+   "y2": -0.994,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 7.681,
+   "y1": -0.895,
+   "x2": 8.21,
+   "y2": -0.815,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 8.524,
+   "y1": -2.12,
+   "x2": 8.911,
+   "y2": -1.771,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 4.72,
+   "y1": -2,
+   "x2": 4.722,
+   "y2": -2.337,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 8.574,
+   "y1": -1.185,
+   "x2": 8.805,
+   "y2": -0.746,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 6.644,
+   "y1": 2.604,
+   "x2": 9.016,
+   "y2": 2.687,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 6.543,
+   "y1": 2.205,
+   "x2": 8.051,
+   "y2": 2.266,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 7.879,
+   "y1": 0.54,
+   "x2": 8.451,
+   "y2": 1.575,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 4.299,
+   "y1": 1.671,
+   "x2": 5.861,
+   "y2": 1.663,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 7.71,
+   "y1": 0.978,
+   "x2": 8.051,
+   "y2": 2.266,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 6.544,
+   "y1": 3.491,
+   "x2": 6.591,
+   "y2": 4.149,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 5.892,
+   "y1": 1.503,
+   "x2": 6.626,
+   "y2": 1.64,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 8.962,
+   "y1": 5.035,
+   "x2": 9.541,
+   "y2": 4.572,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 5.238,
+   "y1": 4.958,
+   "x2": 8.321,
+   "y2": 4.971,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 6.591,
+   "y1": 4.149,
+   "x2": 7.182,
+   "y2": 3.758,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 6.626,
+   "y1": 1.64,
+   "x2": 6.94,
+   "y2": 0.916,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 6.94,
+   "y1": 0.916,
+   "x2": 7.71,
+   "y2": 0.978,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 8.022,
+   "y1": 3.1,
+   "x2": 8.472,
+   "y2": 3.117,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -0.25,
+   "y1": 2.546,
+   "x2": 2.109,
+   "y2": 2.497,
+   "hits": 2,
+   "misses": 0,
+   "confiance": 0.67
+  },
+  {
+   "x1": 0.92,
+   "y1": 5.117,
+   "x2": 2.707,
+   "y2": 5.074,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 10.137,
+   "y1": 3.145,
+   "x2": 10.179,
+   "y2": 4.564,
+   "hits": 2,
+   "misses": 0,
+   "confiance": 0.67
+  },
+  {
+   "x1": 0.074,
+   "y1": 4.431,
+   "x2": 0.758,
+   "y2": 4.44,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 4.23,
+   "y1": 1.395,
+   "x2": 4.715,
+   "y2": 2.263,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 2.734,
+   "y1": 4.309,
+   "x2": 3.486,
+   "y2": 4.252,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 4.498,
+   "y1": 0.208,
+   "x2": 5.235,
+   "y2": 0.209,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -2.882,
+   "y1": 4.927,
+   "x2": -2.757,
+   "y2": 4.204,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 0.834,
+   "y1": 4.291,
+   "x2": 1.461,
+   "y2": 4.53,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 1.903,
+   "y1": 2.746,
+   "x2": 2.209,
+   "y2": 3.053,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 2.734,
+   "y1": 4.309,
+   "x2": 2.727,
+   "y2": 5.437,
+   "hits": 2,
+   "misses": 0,
+   "confiance": 0.67
+  },
+  {
+   "x1": 4.549,
+   "y1": 0.957,
+   "x2": 4.906,
+   "y2": 1.096,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -2.822,
+   "y1": 5.553,
+   "x2": 1.463,
+   "y2": 5.669,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -1.236,
+   "y1": 4.514,
+   "x2": -0.275,
+   "y2": 4.643,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -0.686,
+   "y1": 0.762,
+   "x2": -0.539,
+   "y2": 1.925,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -1.744,
+   "y1": 3.643,
+   "x2": -1.225,
+   "y2": 2.657,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -1.69,
+   "y1": -2.197,
+   "x2": -0.488,
+   "y2": -2.178,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -0.25,
+   "y1": 2.546,
+   "x2": -0.216,
+   "y2": 1.349,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -1.104,
+   "y1": -1.129,
+   "x2": -0.42,
+   "y2": -1.61,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -0.792,
+   "y1": 1.01,
+   "x2": -0.765,
+   "y2": 2.152,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -0.539,
+   "y1": 1.925,
+   "x2": -0.506,
+   "y2": 1.44,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -1.236,
+   "y1": 4.514,
+   "x2": -0.895,
+   "y2": 4.086,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": 0.395,
+   "y1": 5.15,
+   "x2": 0.834,
+   "y2": 4.291,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -2.797,
+   "y1": 2.374,
+   "x2": -1.853,
+   "y2": 2.178,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -0.442,
+   "y1": 5.028,
+   "x2": -0.055,
+   "y2": 4.822,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -2.342,
+   "y1": 3.607,
+   "x2": -2.339,
+   "y2": 4.045,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -0.396,
+   "y1": 3.158,
+   "x2": -0.392,
+   "y2": 2.721,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -1.663,
+   "y1": 1.085,
+   "x2": -0.792,
+   "y2": 1.01,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  },
+  {
+   "x1": -1.747,
+   "y1": 3.483,
+   "x2": -1.742,
+   "y2": 3.807,
+   "hits": 1,
+   "misses": 0,
+   "confiance": 0.5
+  }
+ ],
+ "contour": null
+};
+WORLDS.map.segs=DEFMAP.segments.map(s=>[s.x1,s.y1,s.x2,s.y2]);
+function dl(name,txt,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([txt],{type:type||"text/plain"}));a.download=name;document.body.appendChild(a);a.click();a.remove();}
+function ensureVec(){if(!S.vec)extractVector();return S.vec||[];}
+$("bExpVec").onclick=()=>{const v=ensureVec();dl("carte_vectorielle.txt","# Vector map segments: x1,y1,x2,y2 (meters)\n"+v.map(s=>[s.a[0],s.a[1],s.b[0],s.b[1]].map(x=>x.toFixed(4)).join(",")).join("\n")+"\n");};
+$("bExpJson").onclick=()=>{const v=ensureVec();dl("carte_vectorielle.json",JSON.stringify({unite:"m",segments:v.map(s=>({x1:+s.a[0].toFixed(4),y1:+s.a[1].toFixed(4),x2:+s.b[0].toFixed(4),y2:+s.b[1].toFixed(4),hits:s.hits||1}))},null,1));};
+$("bExpGrid").onclick=()=>{const b=G.bb;if(!G.seen||b.i1<0)return;const rows=[],nx=b.i1-b.i0+1,ny=b.j1-b.j0+1;
+  for(let j=b.j1;j>=b.j0;j--){const r=[];for(let i=b.i0;i<=b.i1;i++)r.push(G.L[j*NG+i]>OCC?1:0);rows.push(r.join(","));}
+  dl("grille.csv","# Grid map "+nx+"x"+ny+", cell="+RES+" m ; 1=occupied,0=free\n# origin x="+(G.ox+b.i0*RES).toFixed(3)+" y="+(G.oy+b.j0*RES).toFixed(3)+" (bas gauche, m)\n"+rows.join("\n")+"\n");};
+$("bExpTraj").onclick=()=>dl("trajectoire.csv","step,x_m,y_m,theta_deg,odo_x_m,odo_y_m\n"+S.traj.map((p,k)=>[k,p[0].toFixed(4),p[1].toFixed(4),(p[2]*R2D).toFixed(2),S.odoTraj[k]?S.odoTraj[k][0].toFixed(4):"",S.odoTraj[k]?S.odoTraj[k][1].toFixed(4):""].join(",")).join("\n")+"\n");
+$("bExpPng").onclick=()=>{draw();cv.toBlob(b=>{const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="carte.png";document.body.appendChild(a);a.click();a.remove();});};
+
+gridReset(0,0);draw();updateStats();
+window.SR={S:()=>S,G,run,explore,extractVector,compose,inv,ROBOT:()=>ROBOT,updateEval,WORLDS};
+
+</script>
+</body>
+</html>
